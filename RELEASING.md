@@ -27,8 +27,10 @@ GitHub's checks skip whatever needs KiCad, so run these on a computer that has i
 - [ ] Get the merged `main`: `git switch main`, then `git pull`
 
 ## 5. Publish
+- [ ] `python .github/release_notes.py v0.2.0` prints the changelog's text for this version. Do this first: a pushed tag stays
 - [ ] `git tag -a v0.2.0 -m "creepaware 0.2.0"`, then `git push origin v0.2.0`
-- [ ] On GitHub, make a release from the tag, with the changelog's text
+- [ ] GitHub (`release.yml`) tests the tag and makes a draft under *Releases*. Read it, then publish it. If that fails for a
+  reason outside the code, make the release from the tag by hand, with the text from above
 
 ## 6. Look at it as a stranger would
 - [ ] Clone the tag into a new folder. `python creepaware --version` gives the number, and *Try it* works there
