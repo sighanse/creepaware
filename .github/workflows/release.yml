@@ -1,0 +1,39 @@
+# A pushed version tag, such as v0.2.0, becomes a draft release with the changelog's text. A person reads and publishes it:
+# the tests that need KiCad don't run here (RELEASING.md).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  draft:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write   # to make the draft; no other job may write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # with main, to compare the tag with it
+          persist-credentials: false
+
+      - name: Is the tag on main?
+        run: git merge-base --is-ancestor HEAD origin/main
+
+      - name: Does the tag fit the version and the changelog?
+        run: python3 .github/release_notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --repo "$GITHUB_REPOSITORY"
+          --title "creepaware ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
