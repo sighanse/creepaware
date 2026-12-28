@@ -107,6 +107,23 @@ def test_the_texts_links_lead_somewhere() -> None:
             assert heading in anchors, (text.name, heading)
 
 
+def test_no_module_runs_what_python_3_11_lacks(tmp_path: Path) -> None:
+    """array.array takes a type in brackets from Python 3.12 only; neither mypy nor ruff tells."""
+    code = """if True:
+        import array, importlib, pathlib, sys
+        class Old(array.array):
+            __class_getitem__ = None
+        array.array = Old
+        folder = pathlib.Path(sys.argv[1])
+        sys.path.insert(0, str(folder.parent))
+        for file in sorted((folder / "_internal").glob("*.py")):
+            importlib.import_module("creepaware._internal." + file.stem)
+        import creepaware.api"""
+    done = subprocess.run([sys.executable, "-c", code, str(FOLDER)], cwd=tmp_path, capture_output=True,
+                          encoding="utf-8", check=False)
+    assert done.returncode == 0, done.stderr
+
+
 def test_the_manuals_example_rules_are_the_demos() -> None:
     """The demo's rules are tried with KiCad, so the ones to copy from the manual are known to work."""
     from creepaware._internal import demo_board

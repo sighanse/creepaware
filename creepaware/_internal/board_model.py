@@ -9,7 +9,7 @@ import math
 from array import array
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Protocol
+from typing import Protocol, TypeAlias
 
 from creepaware._internal.geometry import Box, Capsule, Circle, Shape, bbox, distance, ends_of
 from creepaware._internal.slots import Slots
@@ -158,7 +158,8 @@ Keep = tuple[float, float]      # how far a centre keeps off (mm): along the sur
 Gaps = tuple[tuple[Keep, Keep, float], ...]
 
 
-Covered = tuple[list[array[int]], array[int]]    # cells, each once: track centres per layer, via centres
+# Cells, each once: track centres per layer, via centres. As text: Python 3.11 can't run array[int]
+Covered: TypeAlias = "tuple[list[array[int]], array[int]]"
 
 
 @dataclass
