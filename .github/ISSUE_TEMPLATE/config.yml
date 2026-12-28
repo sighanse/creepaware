@@ -1,0 +1,6 @@
+# The choices on the "New issue" page, beside the fault form
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/sighanse/creepaware/security/advisories/new
+    about: A board that can harm a computer? Report it privately here, not in a public issue.
