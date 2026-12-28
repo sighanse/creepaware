@@ -1,0 +1,24 @@
+# Changelog
+
+What users can notice, newest first, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-change).
+
+**Measure your boards again** marks a change that can turn a pass into a fail: a board that passed before may have a place
+that is too close.
+
+## [Unreleased]
+Nothing yet.
+
+## [0.1.0] - 2026-12-28
+The first release, tested on Linux only.
+
+### Added
+- `route`: routes the signal nets of a two-layer KiCad 10 board and checks the result.
+- `check`: measures creepage and clearance between nets and compares them with the board's rules; on request for two nets
+  only, or with a record of the nearest places (`--distances`).
+- `rules`: shows how the board's rules are read, and which nets are in which class.
+- `demo`: writes a small board to try the commands on.
+- `report`: writes a fault report without the board and without its names.
+- `--picture`: draws the board with a number at every problem.
+- `--json` for other programs, also when a run stops, and `--strict`, which fails `route` and `check` on any warning.
+- `creepaware.api`: the same from Python.

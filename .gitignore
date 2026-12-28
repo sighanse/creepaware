@@ -1,0 +1,5 @@
+# What the tools, the tests and KiCad write
+out/
+__pycache__/
+.*_cache/
+*.kicad_prl

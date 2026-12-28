@@ -1,0 +1,393 @@
+# creepaware: the manual
+
+Start with [README.md](README.md). `python creepaware COMMAND --help` lists every option.
+
+- [Rules for your own board](#rules-for-your-own-board)
+- [How the rules are read](#how-the-rules-are-read)
+- [Routing](#routing)
+- [Defaults for a project](#defaults-for-a-project): `creepaware.toml`
+- [When a net stays open](#when-a-net-stays-open)
+- [Checking](#checking)
+- [Results](#results): exit codes, `--json`, pictures
+- [Use from Python](#use-from-python)
+- [Limits](#limits)
+- [What a version may change](#what-a-version-may-change)
+- [Tests](#tests)
+
+## Rules for your own board
+The tools bring no distances of their own. You set both parts in KiCad, under Board Setup:
+1. **Net Classes:** add a class for the dangerous nets, here `Mains`, and give it its nets by name or pattern on the same
+   page.
+2. **Custom Rules:** say what distance such a class keeps from the rest. KiCad saves this as `<board>.kicad_dru`:
+
+```
+(version 1)
+(rule "Mains to mains"
+  (condition "A.NetClass == 'Mains' && B.NetClass == 'Mains' && A.NetName != B.NetName")
+  (constraint clearance (min 2.5mm))
+  (constraint creepage (min 3.0mm)))
+(rule "Mains to low voltage"
+  (condition "A.NetClass == 'Mains' && B.NetClass != 'Mains'")
+  (constraint clearance (min 5.0mm))
+  (constraint creepage (min 6.4mm)))
+```
+
+3. **Your numbers:** these are only an example. Take yours from the standard for your product, voltage and surroundings.
+4. Save the board, then look at how the tools read the rules, before you trust a pass:
+
+```
+$ python creepaware rules my-board.kicad_pcb LINE GND
+LINE to GND:
+  clearance 5 mm, through the air: rule 'Mains to low voltage'
+  creepage 6.4 mm, along the surface: rule 'Mains to low voltage'
+```
+
+Without the two nets, `rules` lists each net class with its nets. **Look there for every dangerous net:** one that was
+forgotten stands under `Default` and gets the distances of a harmless one. No tool can notice that for you.
+
+With two nets it lists every rule that fits. For a rule about one kind of copper or one part, it also says which. If a net's name
+starts with a minus, put `--` before the names: `rules BOARD -- -HV GND`.
+
+**A distance of its own for one part.** The pads of a transistor or an optocoupler may lie closer than its nets have to, or
+have to keep more. Give that part a rule, as the last one in the file:
+
+```
+(rule "Q1 own pads"
+  (condition "A.memberOfFootprint('Q1') && B.memberOfFootprint('Q1')")
+  (constraint creepage (min 2.5mm)))
+```
+
+- It holds between the pads of that part only. A track that joins one is judged by the nets' rules, as is any other part.
+- `check` lists pads closer than the nets' rule but within this one as `accepted, own pads of Q1`.
+- Write the reference without `*` or `?`. A creepage rule for anything else after it cancels it, as KiCad takes the last.
+- Pads without a net count too. For copper drawn inside the part a stricter rule can't be judged, and `check` stops.
+- Two parts with the same reference count as one.
+- It covers creepage. A clearance for one part is read like any other clearance rule.
+
+**Pollution degree** says how much dirt and damp the board meets (IEC 60664-1). Dirt bridges a narrow slot, so a slot counts
+only from 0.25, 1 or 1.5 mm wide, for degree 1, 2 or 3. The default is 2, for indoors; take 3 for dusty or damp places. Set it
+with `--pollution-degree`, or as `pollution_degree` in the `[board]` table of `creepaware.toml`. It doesn't change the
+distances in your rules, so choose those for the same degree.
+
+## How the rules are read
+**When several rules fit:**
+- **Clearance:** the last one in the file decides, as in KiCad, even if it asks less than an earlier one or the net class.
+  So write the strict rules last, or leave the strict nets out of the later ones.
+- **Creepage:** the largest one counts. KiCad takes the last.
+
+**KiCad may ignore the whole rule file.** One mistake in a `.kicad_dru` (an unknown unit, no unit, the same constraint twice in
+a rule) makes KiCad 10 drop every rule in it. `kicad-cli` says nothing, and its DRC then passes whatever the rules ask. So
+`route`, `check` and `rules` first try the file on a tiny board, which takes about a second, and stop with the name of the
+faulty rule. Without `kicad-cli` they only say that the file wasn't tested.
+
+**Conditions in KiCad 10** can surprise. The tools read them the same way:
+- **`||` comes before `&&`,** the opposite of most languages: `a && b || c` means `a && (b || c)`. Write the parentheses; the
+  tools warn when they are missing.
+- `==` and `!=` ignore upper and lower case, and take `*` and `?` on the right side only. `memberOfFootprint()`,
+  `hasNetclass()` and net class patterns are case-sensitive.
+- A net is in its own classes and in `Default`. `A.NetClass == 'X'` fits any of them. `'X' == A.NetClass` fits only the whole
+  list, such as `'Mains,Default'`.
+- `A.Net` is a number: compare it with `B.Net`, or use `A.NetName` for a name.
+- **Copper drawn without a net** (a line, a logo) is in `Default`, but `A.NetClass != B.NetClass` is true for it next to
+  anything. A text has no net or class at all, so neither `==` nor `!=` fits it. The tools don't tell the two apart: if a
+  condition fits either, they apply the rule.
+- `isPlated()` is true only for through-hole pads and vias. Only pads have a `Hole_Size_X`; for a via use `A.Hole`.
+
+**Warnings about slips:** a wrong name in a rule or class drops a distance, and KiCad says nothing. The exit code stays the
+same, because a rule may have no use on this board. **With `--strict`, any warning fails `route` and `check`:** they end with
+1, list the warnings again, and `failed` holds `warnings`. Use it in automatic checks, where nobody reads the text. It needs
+the last checks of `route`, so it can't go with `--no-drc`.
+- All commands name a net class that nets are given but the project doesn't define.
+- `check` and `route` name each creepage rule, and each clearance rule of 1 mm or more, that fits no copper on the board. In
+  the JSON of `check` they are in `rules_idle`. All warnings are in `warnings`.
+- `route` warns when the project tells KiCad's DRC to ignore a type of fault that a new project doesn't ignore. KiCad then
+  finds no faults of that type.
+- `route` says so when a net is left to a pour but the board has no zone of that net.
+
+## Routing
+`route` never replaces the input board. The routed board goes to `out/` beside the `creepaware/` folder, or to any place given
+with `--out`. Copies of the `.kicad_pro` and `.kicad_dru`, a copy with the pours filled and KiCad's report go with it. Files
+outside `out/` are only replaced with `--overwrite`. A folder that can't be written stops the run before it starts.
+
+**A partly routed board:** tracks and vias already drawn stay as they are. Pads they join count as joined, so such a net gets no
+second track, and new tracks may start from drawn ones. As in KiCad, two pieces are joined where the end of one lies in the
+other. The router doesn't check drawn tracks against the rules; the DRC and the distance check at the end do, and list what was
+wrong before separately. Pieces that lead to no pad are named, since KiCad reports each as unconnected.
+
+**Rule areas** keep out of the route what they forbid: tracks, vias or both. `--planes`, which works out how far a ground pour
+reaches, goes by whether an area forbids pours: an area without tracks may still hold ground copper.
+
+**The ground plane** is known by its net's name: `GND`, or the names given with `--plane-nets` (wildcards work, such as
+`"*GND"`) or as `plane_nets` in `creepaware.toml`. It is left to its pour and not routed unless you give `--planes`; the
+command says so. With `--planes` its pads count as joined only if the tracks and the board's own zones, once filled, join
+them all. On a board without such a zone yet, `route` says `OPEN` and ends with 1 if the tracks alone don't. A ground with any
+other name is routed as a signal, with a note if the name looks like one (`0V`, `/GND`).
+
+**Nets with their own zones:** a net whose copper zones take in every pad of it is left to those zones, and the command says so.
+- `--ignore-zones` routes such nets too; `--nets` routes the ones you name.
+- If the zones miss a pad, the net is routed as usual. `--poured NET` leaves it to its zones all the same.
+- Teardrops, which KiCad also keeps as zones, don't count.
+- The zones are judged by their outlines first. Once KiCad has filled them, `route` checks that the copper really gets to
+  every pad. If it doesn't, the run fails with `NOT JOINED by its pour` and names the first places: make the zone larger, or
+  use `--ignore-zones`. For the ground plane and the nets you name with `--poured` it says the same, but doesn't fail.
+- With `--no-drc` nothing is filled, so this isn't checked.
+
+**Pins left open:** KiCad names the net of such a pin `unconnected-(...)`. If one has several pads, they aren't joined, and
+the command says so; `--nets` routes them.
+
+**Pours:** KiCad fills them to the clearance, not to the creepage. `route` therefore fills a copy (`<out>-filled.kicad_pcb`) and
+measures it as `check` does. Places that are as close without any track or pour are counted separately. If a pour comes too
+close, give its zone a clearance as large as the creepage, or draw it smaller.
+
+**KiCad's DRC** runs at the end, and `route` fails on faults the input didn't have.
+- It runs without KiCad's own creepage check, which can take very long on a board with much copper; the distance check here
+  measures creepage instead. For KiCad's answer too, run its DRC on the filled copy. Only a creepage rule for parts under
+  1 mm, which the check here can't measure, still goes to KiCad.
+- **Joined or not** is read from KiCad's list of open items. It ends at 499; for the nets after that, `route` asks KiCad's own
+  record of what copper joins what.
+- **It stops counting** at about 199 faults of a type. If a type is that common on the routed board, a new fault could be
+  among those left out, so `route` fails: `failed` holds `kicad_drc`, and `drc` names the types under `not_all_counted`.
+  Fix the old ones first. Types that no track can cause, such as silkscreen and courtyards, don't count here.
+- `--no-drc` skips the DRC and the measured distances. Only the router's own check of tracks and vias is left, and the
+  command says so.
+
+**Long runs** say now and then how far they are, on stderr. The first line comes after 10 seconds and the next ones farther and
+farther apart, at most 5 minutes. A run of an hour prints about 20 of them. `-v` tells instead what is done with each net.
+
+```
+[1:20] routing: net 34 of 93, 2 not complete
+```
+
+**Some nets only, or room for later copper:** `--nets` routes only the nets you name, and `--exclude` leaves nets out. With
+`--reserve BOARD` the router keeps off the zones of another board, where you have planned the power pours.
+
+## Defaults for a project
+A file `creepaware.toml` beside the `creepaware/` folder saves typing the same options every time. Every line is optional, an
+option on the command line goes before it, and paths start at the file's folder:
+
+```toml
+[board]
+pollution_degree = 3            # --pollution-degree of route and check
+
+[route]
+pcb = "my-board.kicad_pcb"      # the board, when none is named
+out = "out/routed.kicad_pcb"    # --out
+poured = ["+48V"]               # --poured
+plane_nets = ["/GND"]           # --plane-nets
+full_width = ["Mains"]          # --full-width
+
+[check]
+pcb = "out/routed-filled.kicad_pcb"   # the board, when none is named
+```
+
+A misspelt table or key stops the command.
+
+## When a net stays open
+Each open pad gets its cause, the place (KiCad's page coordinates, mm), the sum and what may help:
+
+```
+VCC: pad U9.G12 not reached (grid_too_coarse): the gap is wide enough by the rules, but too tight for this grid
+  at (168.27, 81.28) bottom, pad U9.F11 (net /SLCTIN-) and pad U9.G11 (net GND) are 1.140 mm apart; a 0.5 mm track
+  between them needs 0.254 + 0.5 + 0.254 = 1.008 mm (both gaps: net class 'Power')
+  try: --cell 0.088 or finer, or --auto
+```
+
+| Cause | Meaning |
+|---|---|
+| `too_narrow` | Fixed parts of the board leave less room than the rules ask |
+| `crossing` | Something fixed blocks the way on both sides |
+| `grid_too_coarse` | Wide enough by the rules, but not for this grid |
+| `other_tracks` | Only tracks of other nets are in the way; each is named with its place |
+| `free_now`, `search_limit` | There is a way: the net was tried too early, or the search gave up |
+
+The tight places are on the way that breaks the rules least; there may be others. The advice is a hint and hasn't been tried
+out.
+
+**Finer grids:** `--auto` tries grids from 0.2 to 0.05 mm until every net is complete, and keeps the best. That takes some minutes
+on a dense board. On Linux up to four grids run at once, as far as the free memory allows; `--jobs 1` runs them one by one,
+with the same result. A grid whose process uses no processor time at all for 10 minutes is started again. One that is only
+slow is never stopped.
+
+**Negotiation:** with `--negotiate` nets may cross at first, and a crowded place gets dearer each round until only one net uses
+it. It takes longer and often completes boards where routing one net at a time doesn't. `--auto` does it by itself.
+
+**Other net orders:** nets are routed shortest first, and one that comes too late may find its way blocked. `--tries` routes
+again in up to 8 other orders (`--tries N` for another number) while pads stay open. It keeps the best and prints the options
+that repeat it (`--order N`). It stops when nothing is open, or when only pads are left that fixed parts block, which no order
+can reach. Each try takes about as long as the first run. It helps most without `--negotiate`; with `--auto` it runs on the best
+grid.
+
+**Thinner tracks:** `--neck NET=MM` lets a net you name be thinner where its full width doesn't fit. It keeps its full width
+everywhere else, and the lengths left thin are printed. Tracks never get thinner without this option. Don't name mains or
+high-current nets: a thin piece runs hotter, and nothing here checks that. The command warns when a piece stays thin on a net
+or net class named with `--full-width`, on a `--poured` net, or on one whose own tracks are 1 mm or wider.
+
+## Checking
+`check` measures the distances **between nets**, on the board as it was saved:
+
+| Distance | Measured from |
+|---|---|
+| Creepage, along the surface: round slots and cut-outs, over the board's edge and through openings to the other side | 0.01 mm |
+| Clearance, through the air: over slots, and round the edge or through openings to the other side | 1 mm |
+| Clearance between two pours | 0.01 mm |
+
+KiCad's DRC judges the rest, so run it on the same board.
+
+**Fill the pours first.** `check` takes a pour as it was last filled and saved, and can't tell when a fill is older than the
+board. Fill the board in KiCad (key B) and save it, or use `--fill`: it fills a temporary copy and measures that. Your board
+file stays as it is.
+
+**How exact:** a gap shown may be up to 0.02 mm smaller than the real one, never larger. A distance up to 0.005 mm short passes
+as rounding. The command prints this, with the pollution degree and the slot width it used.
+
+**Two nets only:** `check BOARD LINE GND` says how near these two come along the surface and through the air, where, and what is
+asked. It looks 30 mm far, or twice the distance asked if that is more, and also measures nets that no rule asks anything of. A
+part of the name is enough if only one net ends so. It ends with 1 if the two are too close, but a 0 says nothing of the rest of
+the board.
+
+**A record of the distances:** `--distances FILE.md` writes, for every two net classes that a rule asks a distance between, the
+nearest place, also where it is far enough. The file has the date, the versions, a fingerprint of the board, the warnings, the
+net classes with their nets and the rules word for word, and says what wasn't looked at. Places more than twice as far apart
+as asked are given as "more than". It takes several times as long as a plain `check`. The file is a record of what was measured, no
+approval.
+
+**Parts or tracks?** A place that is as close without tracks, vias and pours is marked "also without tracks and pours". Only
+moving or changing a part helps there.
+
+## Results
+**Exit codes:** `route` ends with 0 only when every net is complete and nothing new is too close, else with 1. Places that were
+too close before routing are listed as `NOT NEW`; run `check` for a verdict on the whole board. `check` ends with
+0 when nothing is too close, 1 when something is, and 2 when the board can't be judged. A run stopped with Ctrl-C ends with
+130. [What a version may change](#what-a-version-may-change) has the full list.
+
+**`--json FILE`** writes the result for other programs, with a line per field, net and gap:
+
+| Field | Meaning |
+|---|---|
+| `ok`, `failed` | The verdict, and why not: `open_nets`, `exact_check`, `kicad_drc`, `not_joined`, `safety_distances` (`route`); `too_close` (`check`); `warnings` (both, with `--strict`); `stopped` (all) |
+| `stopped` | Only when the run ended without a verdict: why, such as a board that can't be judged, a wrong option or Ctrl-C. A run that is killed, or can't write the file, leaves none |
+| `warnings` | Every warning of the run, as text |
+| `input_id` | Fingerprint of the board with its `.kicad_pro` and `.kicad_dru`. If it differs, the report is about another version |
+| `measuring` | Pollution degree, slot width, board thickness and how exact (in `route`: under `distances`) |
+| `gaps`, `too_close` | Per place: the nets, `needed_mm`, `gap_mm`, the `rule` that asks it, and where the two are nearest: `x_mm`, `y_mm` in KiCad's page coordinates, as on the screen. `without_tracks` (`check`): true where it is as close without tracks, vias and pours. `route` lists the places that were as close before routing, because of parts or tracks already drawn, as `too_close_before` |
+| `left_to_pour` | `route`: the nets not routed because a pour or their own zones carry them. `not_joined_by_pour` under `distances`: per net, the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
+| `only_pair` | `check BOARD NET NET`: the two nets. `creepage` and `clearance` then hold what is asked (`needed_mm`, the most if it differs with the kind of copper: `needed_differs`), how far was looked (`searched_mm`) and the `nearest` place, or `null` |
+| `nearest` | `check --distances`: per two net classes and distance asked, the nearest place, or `more_than_mm`. Own pads that a part's rule accepts are only under `gaps` |
+| `net_classes`, `pairs` | `rules`: the nets of each class; what is asked between two nets, and by which rule |
+| `nets` | `route`: per net, complete or not, and `why`: `cause`, `spots` with `room_mm`, `needed_mm`, `missing_mm` and `rules`, `nets_in_way`, `advice`, `text` |
+
+`--json-brief` leaves out what is well. For `route` that is complete nets, whole planes and the `text` of the reasons, which
+only repeats their fields; for `check` it is accepted gaps. The report then says `"brief": true`, and `complete` and `routed`,
+or `accepted`, still count what was left out.
+
+**`--picture FILE.svg`** draws the board with a number at every problem. The first 24 also get a close-up with the two nets in
+colour, the distance asked as a circle, and the text of the screen; the others get their number and text. Any browser opens
+the file.
+
+## Use from Python
+The module `creepaware.api` is for other programs. Run them with KiCad's Python, with the folder that holds `creepaware/` on the
+import path. Its docstring lists what you can rely on; every other module may change at any time. It never writes to your
+board file. A board that can't be read or judged raises `BoardError`: never take that for a pass.
+
+```python
+from pathlib import Path
+from creepaware import api
+
+close = [g for g in api.distances(Path("my-board.kicad_pcb")) if not g.part]   # a filled board; [] is a pass
+```
+
+## Limits
+**A pass is no safety approval.** What can't be judged is no pass either. Both commands stop at a distance in the rules that
+can't be read (`6,4mm`), a rule file KiCad ignores, or creepage rules that fit no two nets of the board. They also stop at a
+board without any creepage rule; with `--no-creepage-rules`, `route` goes on, only warns, and may end with 0.
+
+**Neither command sees**
+- **a screw, washer or anything else in a hole or slot, though it bridges it.** Draw a rule area or ask for a larger distance
+  round such holes.
+- component bodies and dirt.
+
+**Boards that are refused**
+- **Inner copper layers.** `--ignore-inner-layers` takes such a board as if those layers were empty: a via may then hit copper
+  there, no distance to it is measured, and exit code 0 says nothing about them. The skipped layers are printed, and listed in
+  the JSON as `layers_ignored`.
+- More than one board in a file.
+- A board of KiCad 5 or older, which holds the net classes itself. Open it in KiCad 10 and save it. The net classes of newer
+  projects are read as KiCad 10 reads them.
+- An arc track where half a circle or more lies on one side of its stored middle point. KiCad 10 plots another arc there than
+  its DRC checks. KiCad's own arcs are never like that.
+- A net whose name starts with `(no net`: that is how the tools call copper without a net.
+- A line break or another control character in the name of a net, part, pad, zone, net class or rule.
+- A plated board edge (board setup): the distance check stops, because that copper is in no drawing.
+
+**The router**
+- It counts the way round slots, cut-outs, unplated holes and notches in the board's edge by the widths of the pollution
+  degree, and always keeps the clearance through the air. A notch counts for at most 10 mm. All of them make it slower.
+- It also counts the way to a net on the other side, over the board's edge or through a slot or hole of any width, up to about
+  0.2 mm too short. It takes no credit there for another slot in between, so it may keep more distance than needed.
+- Dimensions and tables drawn on a copper layer count as the box round them. A text longer than its table cell isn't seen
+  past the cell, because KiCad's Python doesn't report it.
+- Tracks keep off the widest part of countersunk, stepped and back-drilled holes, on both sides.
+- Tracks keep off openings drawn in the solder mask (logos, artwork). An opening over pads of several nets, such as a solder
+  jumper's, isn't seen; KiCad's DRC judges it at the end.
+- A pad drawn by hand in several pieces counts as one piece, with the room between them filled.
+- `physical_clearance` and `physical_hole_clearance` also hold within one net. The router heeds that only for a via in or beside a
+  pad; KiCad's DRC checks the rest.
+
+**The distance check**
+- Clearance is what KiCad asks: the last rule that fits, else the net classes. A clearance set on a single pad, part or zone
+  isn't looked at; KiCad's DRC judges those.
+- A board with clearance rules but no creepage rule is refused. `route` takes it with `--no-creepage-rules`, or with `--no-drc`,
+  and then measures no distances.
+- KiCad 10's DRC compares two pours only where the boxes round them overlap, so it can miss pours that lie side by side too
+  close. That happens when a rule was changed after filling. `check` measures all pours, but leaves out two pours without a net,
+  which KiCad takes as one net.
+- A creepage rule that asks more of a part's copper than of its nets stops the check. Under 1 mm it is only named, and KiCad's DRC
+  judges it; `route` runs that before the pours are filled, so run it on the filled copy as well. Rules between the pads of one
+  part (`memberOfFootprint` of the same part on both sides) are measured.
+- `kicad-cli` doesn't fill a copper zone that belongs to a part. `check` refuses a board with such an empty zone; `route` and
+  `check --fill` name it and measure without it.
+- Countersunk, stepped and back-drilled holes are taken as straight. Through an unplated one, the way to the other side may be
+  shorter than said; the check names them.
+- A pad with an unplated hole counts as metal, even if it is no larger than the hole (KiCad's mounting holes).
+- Copper past the board's edge or in a cut-out is taken as milled away.
+
+**The computer:** KiCad 10 and its Python (3.11 or newer), nothing else. Another KiCad version gives a warning, not an error.
+**Tested on Linux only** so far; elsewhere the commands say so. With a C compiler on Linux or macOS the slowest loops run in C
+(`_internal/sigsearch.c`). Without one the routes are the same, only slower.
+
+## What a version may change
+The version is in `python creepaware --version` and in every `--json` report. While it starts with 0, a new middle number
+(0.1 to 0.2) may change anything in this table, and [CHANGELOG.md](CHANGELOG.md) says what. A new last number (0.1.0 to 0.1.1)
+only fixes faults or adds something.
+
+| Part | Kept within a middle number |
+|---|---|
+| Commands and options | Their names and what they do. New ones may come |
+| Exit codes | `route`: 0 every net complete and nothing new too close, else 1. `check`: 0 nothing too close, 1 something is, 2 the board can't be judged. Both: 1 on a warning too with `--strict`. A fault of the tool itself, or a file that can't be written: 2. Stopped with Ctrl-C: 130. `rules`, `demo`: 0 done. `report`: 0 the report is written. With `route --no-drc` the last checks are left out, so 0 says less. A wrong option: mostly 2, for some of `route` 1 |
+| `--json` | Field names and meaning. New fields may come, so skip those you don't know. `format` goes up when a field changes its meaning or goes |
+| `creepaware.toml` | Its tables and keys |
+| `creepaware.api` in Python | The names in its `__all__` and the members its docstring lists: names, meaning, order of the parameters. New parameters come last, with a default |
+
+**No promise,** in any version:
+- The text on the screen and in a fault report: read `--json` instead.
+- The exact tracks of a board: the same version makes the same ones on the same system, but a later one may route
+  differently.
+- The Python modules in `_internal/`: they are the tool's own parts, no library.
+- That a pass stays a pass: a fix may find a place too close on a board that passed before. **Measure a board again after an
+  update.**
+
+## Tests
+`python -m pytest creepaware/tests` runs them all. Tests that need `pcbnew` or a C compiler are skipped without it.
+
+Some tests make boards at random. Each also runs by itself, over as many as you like; the numbers are the first and the last:
+
+| `python -m creepaware.tests.` | What it does |
+|---|---|
+| `test_random_boards 0 200` | Routes boards with parts, cut-outs and every kind of rule the router reads, and lets KiCad's DRC judge them. About 20 minutes per 60 boards on one processor |
+| `test_random_gaps 0 500` | Measures boards with the distance check and with a second calculation that shares no code with it |
+| `test_nearest 0 100` | The same for the nearest places of `check BOARD NET NET` and `--distances`, which are farther apart |
+| `test_random_rules 0 200` | Puts pairs of copper under random rules and compares the distance read here with the one KiCad's DRC names. About 2 s each |
+| `test_turned_boards 0 200` | Moves, turns and flips boards and renames their nets: the distances must stay the same. Add a board file of your own at the end to test that |
+| `test_damaged_files 0 200` | Cuts off and scrambles the board, project and rule files: the commands must stop with a message or give a verdict. It lists every damage after which fewer places are too close, for you to judge |
+
+`test_examples.py` routes six of KiCad's own example boards (package `kicad-demos`, or their folder in `KICAD_DEMOS`).

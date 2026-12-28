@@ -1,0 +1,37 @@
+---
+# clang-tidy for the router's C loops (tests/test_sigsearch.py). A check is off below only for a reason:
+#  bugprone-easily-swappable-parameters: arrays, counts and positions are plain C types, all that ctypes passes.
+#  bugprone-reserved-identifier, cert-dcl37-c, cert-dcl51-cpp: the C++ and reserved-name spellings of one rule.
+#  misc-include-cleaner, misc-unused-parameters: a matter of style here.
+#  misc-use-internal-linkage: the functions Python calls have no header to declare them in.
+#  clang-analyzer-optin.performance.Padding: the layout of a few structs doesn't matter.
+#  clang-analyzer-security.insecureAPI...: asks for the Annex K functions, which glibc lacks.
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  readability-avoid-const-params-in-decls,
+  readability-braces-around-statements,
+  readability-duplicate-include,
+  readability-else-after-return,
+  readability-inconsistent-declaration-parameter-name,
+  readability-misleading-indentation,
+  readability-non-const-parameter,
+  readability-redundant-control-flow,
+  readability-redundant-declaration,
+  readability-simplify-boolean-expr,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-reserved-identifier,
+  -cert-dcl37-c,
+  -cert-dcl51-cpp,
+  -misc-include-cleaner,
+  -misc-unused-parameters,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -misc-use-internal-linkage
+WarningsAsErrors: '*'
+FormatStyle: none
