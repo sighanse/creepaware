@@ -118,6 +118,6 @@ def fill(pcb: Path, net: str) -> tuple[dict[str, Any], dict[str, float]]:
         _turn(pcb, turn)
         turned |= turn
         report = gap_check.fill(pcb)
-    # KiCad fits its teardrops to a changed pour only in the next fill: without it old ones stay that come too close
-    report = gap_check.fill(pcb)
+    if gap_check.teardrops(load_board(pcb)):   # these fit the pour as it was before the last fill
+        report = gap_check.settle(pcb)
     return report, {names[key]: angle for key, angle in turned.items() if angle != own[key]}

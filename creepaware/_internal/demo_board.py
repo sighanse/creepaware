@@ -21,7 +21,7 @@ from typing import Any
 
 from creepaware._internal import BESIDE
 from creepaware._internal.errors import BoardError, as_exit
-from creepaware._internal.gap_check import fill
+from creepaware._internal.gap_check import settle
 
 OUT = BESIDE / "out" / "demo" / "demo.kicad_pcb"
 CORNER = (50.0, 40.0)        # mm, the board's place on the sheet
@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.fill:
         if not args.fill.is_file():
             ap.error(f"no such board: {args.fill}")
-        fill(args.fill)
+        settle(args.fill)
         print(f"filled {args.fill}")
         return 0
     if args.out.suffix != ".kicad_pcb":

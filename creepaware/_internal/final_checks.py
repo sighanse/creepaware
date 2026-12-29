@@ -259,7 +259,7 @@ def distances(source: Path, routed: Path, book: kr.RuleBook, degree: int = surfa
     shutil.copyfile(routed, copy)
     copy_rules(routed, copy)
     try:
-        apart = open_nets(gap_check.fill(copy), copy, set(poured), loose or {})
+        apart = open_nets(gap_check.settle(copy), copy, set(poured), loose or {})
         if skipped:
             return Distances(notes=told, skipped=skipped, apart=apart)
         return against(start, copy, book, degree, Distances(notes=told, file=copy.name, apart=apart))

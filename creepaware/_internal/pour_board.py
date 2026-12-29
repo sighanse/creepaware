@@ -162,7 +162,7 @@ def fill_and_judge(board: Any, net: str, loose: dict[str, int], book: kr.RuleBoo
         save(board, args.pcb, work)
         shutil.copyfile(args.pcb, before)
         copy_rules(args.pcb, before)
-        old = gap_check.fill(before)
+        old = gap_check.settle(before)
         new, turned = fill(work, net)
         apart = open_nets(new, work, {net}, loose).get(net, [])
         start = load_board(args.pcb)
