@@ -281,6 +281,10 @@ KiCad's DRC judges the rest, so run it on the same board.
 board. Fill the board in KiCad (key B) and save it, or use `--fill`: it fills a temporary copy and measures that. Your board
 file stays as it is.
 
+**With teardrops, prefer `--fill`.** KiCad fits teardrops to the pour as it was before a fill, so after a change one fill can leave
+some out, or old ones in (seen with KiCad 10's `kicad-cli`). `--fill`, `route` and `pour` fill until nothing changes any more. If
+you fill the board yourself, do it twice.
+
 **How exact:** a gap shown may be up to 0.02 mm smaller than the real one, never larger. A distance up to 0.005 mm short passes
 as rounding. The command prints this, with the pollution degree and the slot width it used.
 

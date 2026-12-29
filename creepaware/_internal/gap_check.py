@@ -54,6 +54,7 @@ TINY = 2 * bc.ROUND  # mm, a creepage under this can't be told from nothing
 MOST_NAMED = 8       # places named in one message
 SAME = 0.05          # mm, how far a place may move between two versions of a board and count as the same
 FILL_TIMEOUT = 1800  # s, one kicad-cli run that fills the zones
+MOST_FILLS = 6       # runs until the teardrops fit; two or three are usual
 KINDS = ("Pad", "Track", "Via", "Zone", "Graphic")   # KiCad's A.Type: a rule may ask more of some
 
 
@@ -121,6 +122,41 @@ def fill(path: Path) -> dict[str, Any]:
     return said
 
 
+def teardrops(board: Any) -> bool:
+    """Return whether KiCad draws teardrops on a board, or has drawn some."""
+    return any(z.IsTeardropArea() for z in board.Zones()) or any(
+        item.GetTeardropsEnabled() for item in (*board.GetPads(), *board.GetTracks()))
+
+
+def _copper(board: Any) -> list[tuple[object, ...]]:
+    """Return what tells one fill of a board's zones, its teardrops among them, from another."""
+    out = []
+    for zone in board.Zones():
+        if not zone.GetIsRuleArea():
+            box = zone.GetBoundingBox()
+            out.append((zone.IsTeardropArea(), zone.GetNetname(), tuple(zone.GetLayerSet().CuStack()),
+                        round(zone.Outline().Area()), round(zone.CalculateFilledArea()),
+                        box.GetX(), box.GetY(), box.GetWidth(), box.GetHeight()))
+    return sorted(out)
+
+
+def settle(path: Path) -> dict[str, Any]:
+    """Fill the zones of a board file in place until another fill changes nothing; return as fill() does.
+
+    KiCad fits its teardrops to the pours as they were before a fill. After one fill of a changed board some may be
+    missing, or left over, that the next fill draws or takes away (kicad-cli 10). Without teardrops one fill is enough.
+    """
+    before = _copper(load_board(path))
+    for _ in range(MOST_FILLS):
+        said = fill(path)
+        board = load_board(path)
+        if not teardrops(board) or (after := _copper(board)) == before:
+            return said
+        before = after
+    raise BoardError(f"KiCad's teardrops and pours still change after {MOST_FILLS} fills of {path.name}: "
+                     "no telling what copper the board will have")
+
+
 def filled_copy(pcb: Path, folder: Path) -> tuple[Any, bc.Zones]:
     """Return a board file's copy in folder with its zones filled anew, and those of its zones that have copper then.
 
@@ -130,7 +166,7 @@ def filled_copy(pcb: Path, folder: Path) -> tuple[Any, bc.Zones]:
     for ext in (".kicad_pcb", ".kicad_pro", ".kicad_dru"):
         if pcb.with_suffix(ext).is_file():
             shutil.copyfile(pcb.with_suffix(ext), copy.with_suffix(ext))
-    fill(copy)
+    settle(copy)
     board = load_board(copy)
     zones = [z for z in bc.zones_of(board) if bc.filled(*z)]
     if empty := bc.unfilled([z for z in bc.zones_of(board) if not drawings.part_of(z[0])]):
