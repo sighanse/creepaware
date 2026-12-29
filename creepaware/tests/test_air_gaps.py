@@ -34,6 +34,7 @@ from creepaware.tests.test_random_gaps import (
 
 RIM = 0.1        # mm between the places on a rim
 LONGER, SHORTER = 0.01, 0.05   # mm, how much more and less the check may say
+JUST = 0.03      # mm, asked beyond what is there: the check must still find it
 
 
 def places(made: Plan, book: kr.RuleBook, least: float = gc.LEAST) -> list[air_gaps.Place]:
@@ -110,6 +111,8 @@ def compare(seed: int) -> list[str]:
     for name, mine, real in zip(("one side", "the other side"), least_gaps(made, need), (flat, over), strict=True):
         if min(mine, need) > real + LONGER or mine < real - SHORTER:
             out.append(f"{name}: check {mine:.3f}, reference {real:.3f}, asked {need:.3f}")
+    if gc.LEAST < over < math.inf and least_gaps(made, round(over + JUST, 3))[1] == math.inf:
+        out.append(f"the other side: nothing found, reference {over:.3f}, asked {over + JUST:.3f}")
     return out
 
 
@@ -139,6 +142,16 @@ def test_the_way_to_the_other_side_slants_through_an_opening() -> None:
     slot = Box(8, 10, 1.0, 3.0)
     _one, over = least_gaps(two(Line((5, 9), (5, 11), 0.5, 0), Line((11, 9), (11, 11), 0.5, 1), slot), 8)
     assert over == pytest.approx(1.5 + math.hypot(2.0, THICK) + 1.5, abs=0.01)
+
+
+@pytest.mark.parametrize("sides", [(0, 1), (1, 0)])
+def test_a_slanted_way_just_too_short_is_found(sides: tuple[int, int]) -> None:
+    """Copper far from one side of a slot and near the other: found whichever net comes first."""
+    slot, (a, b) = Box(10, 10, 1.0, 5.0), sides
+    lines = Line((5.4, 9), (5.4, 11), 0.2, a), Line((11.6, 9), (11.6, 11), 0.2, b)
+    way = 3.4 + math.hypot(2.0, THICK) + 0.4
+    for pair in (lines, lines[::-1]):
+        assert least_gaps(two(*pair, slot), round(way + JUST, 3))[1] == pytest.approx(way, abs=0.01)
 
 
 def test_without_an_opening_near_the_other_side_is_far() -> None:

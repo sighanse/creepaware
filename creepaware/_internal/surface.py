@@ -168,22 +168,26 @@ class Surface:
         """
         import pcbnew
         best, where = float(pcbnew.FromMM(most)), None
-        box = around(a, most).BBox()
-        x0, y0, x1, y1 = box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom()
 
         def far(shape: Any, p: Point) -> float:
             return math.sqrt(shape.SquaredDistance(pcbnew.VECTOR2I(round(p[0]), round(p[1])), False))
 
-        for rim, (_long, wall) in zip(self.rims, self.walls, strict=True):
-            near = []
-            for x, y, _s in wall:
-                if x0 < x < x1 and y0 < y < y1 and (one := far(a, (x, y))) + self.thick < best:   # else too far already
-                    near.append((one, far(b, (x, y)), (x, y)))
-            for one, two, p in near:   # straight down
-                if one + two + self.thick < best:
-                    best, where = one + two + self.thick, p
-            ends = sorted((two, q) for _one, two, q in near)
-            for one, _two, p in sorted(near):   # at a slant
+        def rims_near(shape: Any) -> list[list[tuple[float, Point]]]:
+            """Return, per wall, (distance, place) for the places near enough to a shape."""
+            box = around(shape, most).BBox()
+            x0, y0, x1, y1 = box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom()
+            return [[(away, (x, y)) for x, y, _s in wall if x0 < x < x1 and y0 < y < y1
+                     and (away := far(shape, (x, y))) + self.thick < best] for _long, wall in self.walls]
+
+        for rim, near, ends in zip(self.rims, rims_near(a), rims_near(b), strict=True):
+            if not near or not ends:
+                continue
+            there = {p: two for two, p in ends}
+            for one, p in near:   # straight down
+                if one + there.get(p, math.inf) + self.thick < best:
+                    best, where = one + there[p] + self.thick, p
+            ends.sort()
+            for one, p in sorted(near):   # at a slant
                 for two, q in ends:
                     if one + two + self.thick >= best - 1:
                         break

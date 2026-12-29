@@ -12,6 +12,9 @@ that is too close.
   its two sides, and checks the result. The board you give it stays as it is.
 
 ### Fixed
+- **Measure your boards again:** the distance check could miss a clearance to copper on the other side of the board, round its
+  edge or through a slot, cut-out or unplated hole, when the way through the air slants and only little was missing. In trials
+  on 1.6 mm boards that was up to 0.6 mm at slots and 0.1 mm at a plain edge.
 - **Measure your boards again** if they have teardrops: `check --fill` and `route` filled the pours once before measuring, but
   KiCad fits its teardrops to a changed pour only in the next fill. One that came too close could be missing, and the board
   passed. They now fill until nothing changes, so a board with teardrops takes longer.
