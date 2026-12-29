@@ -7,6 +7,8 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-30
 ### Added
 - `pour`: draws a ground pour that keeps the creepage distances too, which KiCad's own fill doesn't, with vias that join
   its two sides, and checks the result. The board you give it stays as it is.
@@ -25,7 +27,8 @@ that is too close.
   reported.
 
 ## [0.1.0] - 2026-12-28
-The first release, tested on Linux only.
+The first release, tested on Linux only. **Its `check` can pass a board that is too close:** see the first two faults fixed in
+0.2.0, and measure such boards again.
 
 ### Added
 - `route`: routes the signal nets of a two-layer KiCad 10 board and checks the result.
