@@ -99,20 +99,23 @@ def written(out: Path) -> list[Path]:
             out.with_name(out.stem + "-input.drc.json"), out.with_suffix(".drc.json")]
 
 
-def default_out(pcb: Path) -> Path:
-    """Return where the routed copy of a board goes when --out doesn't say."""
-    return OUT_DIR / f"{pcb.stem}-signals.kicad_pcb"
+def default_out(pcb: Path, what: str = "signals") -> Path:
+    """Return where the routed copy of a board, or the one with what else was made, goes when --out doesn't say."""
+    return OUT_DIR / f"{pcb.stem}-{what}.kicad_pcb"
 
 
-def check_out(out: Path, inputs: Iterable[Path], overwrite: bool) -> None:
-    """Stop when writing to out would replace an input board, or files outside OUT_DIR nobody said may go."""
+def check_out(out: Path, inputs: Iterable[Path], overwrite: bool, files: Iterable[Path] | None = None) -> None:
+    """Stop when writing to out would replace an input board, or files outside OUT_DIR nobody said may go.
+
+    files: all that the run may write, those of written() when not given.
+    """
     if out.suffix != ".kicad_pcb":
         raise SystemExit("--out must be a .kicad_pcb file")
     home = next(p for p in out.resolve().parents if p.exists())   # better now than after minutes of routing
     if not (home.is_dir() and os.access(home, os.W_OK)):
         raise SystemExit(f"--out {out}: can't write in {home}")
     keep = {p.with_suffix(ext).resolve() for p in inputs for ext in (".kicad_pcb", ".kicad_pro", ".kicad_dru")}
-    files = written(out)
+    files = written(out) if files is None else list(files)
     if lost := [p for p in files if p.resolve() in keep]:
         raise SystemExit(f"--out {out} would replace {lost[0].name} of --pcb or --reserve: input boards are never "
                          "overwritten")

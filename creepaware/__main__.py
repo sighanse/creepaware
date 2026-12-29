@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import ClassVar, TextIO
 
 COMMANDS = {"route": ("route_signals", "route a board's signal nets by its own rules"),
+            "pour": ("pour_board", "draw a ground pour that keeps creepage as well, with its vias"),
             "check": ("check_board", "measure the safety distances of a filled board"),
             "rules": ("show_rules", "show what the board's rules ask between two nets, and which rule asks it"),
             "demo": ("demo_board", "write a small invented board to try both on"),

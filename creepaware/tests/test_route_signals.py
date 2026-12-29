@@ -44,8 +44,8 @@ from creepaware._internal.router_settings import Settings
 def test_sizes_must_be_positive(bad: str) -> None:
     """--cell and --planes refuse zero, negative, NaN and infinite sizes (a zero cell divided by zero before)."""
     with pytest.raises(argparse.ArgumentTypeError, match="positive"):
-        route_options._positive(bad)
-    assert route_options._positive("0.15") == 0.15
+        route_options.positive(bad)
+    assert route_options.positive("0.15") == 0.15
 
 
 @pytest.mark.parametrize("bad", ["-1", "100000000"])
@@ -59,9 +59,9 @@ def test_rounds_must_be_in_range(bad: str) -> None:
 @pytest.mark.parametrize("bad", ["1e-6", "5"])
 def test_grid_step_must_be_in_range(bad: str) -> None:
     """--cell refuses a step that would need a huge grid or miss every gap."""
-    assert route_options._cell("0.2") == 0.2
+    assert route_options.cell_size("0.2") == 0.2
     with pytest.raises(argparse.ArgumentTypeError, match="grid step"):
-        route_options._cell(bad)
+        route_options.cell_size(bad)
 
 
 def test_out_may_not_overwrite_the_reserve_board() -> None:

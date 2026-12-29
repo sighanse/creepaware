@@ -9,7 +9,7 @@ import math
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from creepaware._internal import drawings, notices, surface
+from creepaware._internal import board_copper, drawings, notices, surface
 from creepaware._internal.board_model import LAYERS, Board, Obstacle, Pad
 from creepaware._internal.geometry import Capsule, Circle, Polygon, Pt, Shape, arc_points, bbox
 from creepaware._internal.slots import Slots, simpler
@@ -246,6 +246,12 @@ def _read_outline(board: Any, pcbnew: Any) -> list[Obstacle]:
         for h in range(outline.HoleCount(i)):
             out += _edges(outline.Hole(i, h))
     return out
+
+
+def outline_rings(board: Any) -> list[Polygon]:
+    """Return the board's outline, then its cut-outs and unplated holes; BoardError unless it is one closed board."""
+    area = board_copper.outline(board)
+    return [_poly(area.Outline(0)), *(_poly(area.Hole(0, k)) for k in range(area.HoleCount(0)))]
 
 
 def _read_zones(board: Any, pcbnew: Any) -> list[Obstacle]:

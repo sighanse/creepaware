@@ -29,7 +29,7 @@ from creepaware._internal.board_model import (
     via_keep,
 )
 from creepaware._internal.close_cells import CloseCells
-from creepaware._internal.geometry import Capsule, Circle
+from creepaware._internal.geometry import Capsule, Circle, Shape
 from creepaware._internal.grid import FREE, MULTI, Grid, Profile, blank, cells_equal, count_cells, mark_cells
 from creepaware._internal.router_settings import DEFAULTS, Settings, cost_tables
 
@@ -293,13 +293,42 @@ class BlockedCells:
         tracks, vias = self._open(prof, nid)
         if any(ob.kind in {"no_tracks", "no_pour"} for ob in self.board.obstacles):
             fixed = [blank(self.grid.n) for _ in LAYERS]
-            for k, ob in enumerate(self.board.obstacles):
-                if ob.kind == "no_pour":   # to the rules it is a keep-out for what is poured
-                    self._mark_tracks(fixed, prof.rep, self._no_pour.setdefault(k, replace(ob, kind="keepout")))
-                elif ob.kind != "no_tracks":
-                    self._mark_tracks(fixed, prof.rep, ob)
+            for ob in self._off_pour():
+                self._mark_tracks(fixed, prof.rep, ob)
             tracks = [cells_equal(f, FREE) | cells_equal(f, nid) for f in fixed]
         return self._cells(net, (tracks, vias))
+
+    def _off_pour(self) -> Iterator[Obstacle]:
+        """Yield the fixed obstacles a pour keeps off: to the rules, an area without pours is a keep-out for it."""
+        for k, ob in enumerate(self.board.obstacles):
+            if ob.kind == "no_pour":
+                yield self._no_pour.setdefault(k, replace(ob, kind="keepout"))
+            elif ob.kind != "no_tracks":
+                yield ob
+
+    def pour_edges(self, net: str, layer: int) -> tuple[list[tuple[Shape, float]], bytes]:
+        """Return what the edge of a pour of net is drawn round on a layer: shapes, each with the distance kept (mm).
+
+        And a byte per cell, 1 where something keeps the pour off by a way round a slot or over the board's edge,
+        which no shape can say.
+        """
+        half = self.rules.width(net) / 2
+        shapes, winding = [], bytearray(self.grid.n)
+        for ob in self._off_pour():
+            if ob.net == net and ob.kind not in NOBODYS:
+                continue
+            cells: Iterable[int] | None = None
+            if layer in ob.layers:
+                keep = self.keeps(net, ob, "track")
+                if keep[0] > 0:
+                    cells = self.close.past_slots(ob.shape, self.close.with_margin(keep))
+                    if cells is None:
+                        shapes.append((ob.shape, max(keep[0] - half, 0.0)))
+            elif need := self.through(net, ob):
+                cells = self.close.other_side(ob.shape, need, half)
+            for c in cells or ():
+                winding[c] = 1
+        return shapes, bytes(winding)
 
     def _cells(self, net: str, fixed_ok: tuple[list[int], int], soft: bool = False) -> tuple[list[bytes], bytes]:
         """Return passable()'s answer from the masks of the cells no fixed obstacle blocks."""

@@ -32,7 +32,7 @@ from creepaware._internal.plain_rules import PART, plain_rules, unquoted
 
 FOLDER = Path(__file__).parents[1]   # what Python is given to run a command: creepaware/, links in it as they are
 HEAD = "# creepaware fault report"
-COMMANDS = ("route", "check", "rules", "demo")
+COMMANDS = ("route", "pour", "check", "rules", "demo")
 PLAIN = {"", "GND", "Default", "out"}   # names that tell nothing of a board; "out" is also a word of the output
 FIELDS = {"Reference", "Value", "Footprint", "Datasheet", "Description"}   # every part has these
 FIRST, LAST = 100, 400           # lines of output kept from the start and the end of a long run

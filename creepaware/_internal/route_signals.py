@@ -35,17 +35,7 @@ from creepaware._internal.board_files import load_board, save, write_routes
 from creepaware._internal.board_model import Board, Route
 from creepaware._internal.board_reader import read_board, reserved
 from creepaware._internal.errors import as_exit
-from creepaware._internal.final_checks import (
-    CAP,
-    Distances,
-    distances,
-    drc,
-    ignored,
-    open_nets,
-    unconnected,
-    uncounted,
-    violations,
-)
+from creepaware._internal.final_checks import Distances, Drc, distances, drc, open_nets, unconnected
 from creepaware._internal.net_choice import (
     PLANE_TRACK,
     Wanted,
@@ -166,14 +156,8 @@ def grade(args: argparse.Namespace, book: kr.RuleBook, board: Any, nets: Iterabl
     creepage = bool(gap_check.beyond_nets(book, board, small=True))   # what distances() leaves to KiCad
     before = drc(args.pcb, args.out.with_name(args.out.stem + "-input.drc.json"), creepage=creepage)
     after = drc(args.out, args.out.with_suffix(".drc.json"), creepage=creepage)
-    fresh = list((violations(after) - violations(before)).elements())
-    new = collections.Counter(kind for kind, _places in fresh)
-    print("KiCad DRC, new against the input board: " + (", ".join(f"{k} {v}" for k, v in new.most_common())
-                                                        or "none"))
-    if lost := uncounted(after):
-        print(f"NOT ALL COUNTED: KiCad stops at some {CAP} of a kind, so new ones may be missing: {', '.join(lost)}")
-    if off := ignored(after, creepage=creepage):
-        notices.warn(f"the project tells KiCad's DRC to ignore {', '.join(off)}")
+    kicad = Drc.between(before, after, creepage=creepage)
+    kicad.tell()
     still = collections.Counter({n: len(items) for n, items in unconnected(after, set(nets)).items()})
     print(f"unconnected items on routed nets: {sum(still.values())}"
           + (" (" + ", ".join(f"{n} {k}" for n, k in still.most_common()) + ")" if still else ""))
@@ -191,12 +175,11 @@ def grade(args: argparse.Namespace, book: kr.RuleBook, board: Any, nets: Iterabl
               + (f" ({left[net]})" if left[net] else "; not counted as open: left to a pour by name"))
         if not left[net]:
             notices.keep(f"{net}, left to a pour by name, isn't joined by it: {len(places)} missing")
-    failed = [word for word, wrong in (("kicad_drc", new or lost), ("not_joined", apart),
+    failed = [word for word, wrong in (("kicad_drc", kicad.failed), ("not_joined", apart),
                                   ("open_nets", any(left[n] for n in far.apart)),
                                   ("safety_distances", not far.ok)) if wrong]
-    return Grade(failed, fresh, far, {
-        "drc": {"new_violations": dict(new), "not_all_counted": lost, "ignored": off,
-                "unconnected": dict(still), "not_joined": apart},
+    return Grade(failed, kicad.fresh, far, {
+        "drc": {**kicad.data(), "unconnected": dict(still), "not_joined": apart},
         "distances": far.data()})
 
 
