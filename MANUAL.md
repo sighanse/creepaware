@@ -303,11 +303,11 @@ approval.
 moving or changing a part helps there.
 
 ## Results
-**Exit codes:** `pour` ends with 0 only when every pad of the net is joined and nothing new is wrong, with 1 when something is, and
-with 2 when the board can't be judged. `route` ends with 0 only when every net is complete and nothing new is too close, else with 1. Places that were
-too close before routing are listed as `NOT NEW`; run `check` for a verdict on the whole board. `check` ends with
-0 when nothing is too close, 1 when something is, and 2 when the board can't be judged. A run stopped with Ctrl-C ends with
-130. [What a version may change](#what-a-version-may-change) has the full list.
+**Exit codes:** `route` ends with 0 only when every net is complete and nothing new is too close, else with 1. Places that were
+too close before routing are listed as `NOT NEW`; run `check` for a verdict on the whole board. `pour` ends with 0 only when
+every pad of the net is joined and nothing new is wrong, with 1 when something is, and with 2 when the board can't be judged.
+`check` ends with 0 when nothing is too close, 1 when something is, and 2 when the board can't be judged. A run stopped with
+Ctrl-C ends with 130. [What a version may change](#what-a-version-may-change) has the full list.
 
 **`--json FILE`** writes the result for other programs, with a line per field, net and gap:
 
@@ -347,11 +347,11 @@ close = [g for g in api.distances(Path("my-board.kicad_pcb")) if not g.part]   #
 ```
 
 ## Limits
-**A pass is no safety approval.** What can't be judged is no pass either. Both commands stop at a distance in the rules that
-can't be read (`6,4mm`), a rule file KiCad ignores, or creepage rules that fit no two nets of the board. They also stop at a
-board without any creepage rule; with `--no-creepage-rules`, `route` goes on, only warns, and may end with 0.
+**A pass is no safety approval.** What can't be judged is no pass either. `route`, `pour` and `check` stop at a distance in the
+rules that can't be read (`6,4mm`), a rule file KiCad ignores, or creepage rules that fit no two nets of the board. They also
+stop at a board without any creepage rule; with `--no-creepage-rules`, `route` and `pour` go on, only warn, and may end with 0.
 
-**Neither command sees**
+**No command sees**
 - **a screw, washer or anything else in a hole or slot, though it bridges it.** Draw a rule area or ask for a larger distance
   round such holes.
 - component bodies and dirt.
