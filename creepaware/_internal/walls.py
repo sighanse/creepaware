@@ -9,6 +9,8 @@ Creepage runs along every surface, so also down the wall of a slot and on along 
 - A shortest way leaves a wall straight on the board's side of it: a way bent round the wall's own end is no shorter
   than crossing at that end. So copper behind a slot is left out, though the straight line to it is short.
 - Cut-outs of other walls in between are ignored, which can only make a way shorter.
+- Through the air a way may leave the wall and cross the opening at a slant: there the straight line between two pieces
+  counts, even where the board is in it. Beside an outline without notches nothing is shorter than the wall itself.
 
 Lengths are in mm. Standard library only.
 """
@@ -24,6 +26,7 @@ from creepaware._internal.geometry import Capsule, Circle, Outline, Polygon, Pt,
 
 STEP = 0.1       # mm, longest piece of a wall: ways come out up to about this much too short
 MANY = 32        # sides from which a polygon, such as a filled pour, is sorted before it is measured
+FLAT = 1e-9      # a corner that turns less than this is none
 KEPT = 4000      # answers of Walls.behind() remembered: the same copper is asked about again and again
 
 
@@ -78,11 +81,16 @@ class Piece:
 
 @dataclass(frozen=True, slots=True)
 class _Ring:
-    """A closed wall: its faces, its length, and per piece the middle's place along the wall and half its length."""
+    """A closed wall: its faces, its length, and per piece the middle's place along the wall and half its length.
+
+    spots: the middles seen from above. bulges: the board lies inside and has no notch.
+    """
 
     faces: list[Face]
     long: float
     middles: list[tuple[float, float]]
+    spots: list[Pt]
+    bulges: bool
 
 
 Behind = list[tuple[Face, list[Piece]]]
@@ -95,6 +103,7 @@ def _ring(pts: Sequence[Pt], outer: bool) -> _Ring:
         pts = pts[::-1]
     faces: list[Face] = []
     middles: list[tuple[float, float]] = []
+    spots: list[Pt] = []
     at = 0.0
     for (x1, y1), (x2, y2) in pairwise((*pts, pts[0])):
         long = math.hypot(x2 - x1, y2 - y1)
@@ -103,8 +112,10 @@ def _ring(pts: Sequence[Pt], outer: bool) -> _Ring:
         n = math.ceil(long / STEP)
         faces.append(Face(x1, y1, (x2 - x1) / long, (y2 - y1) / long, long, len(middles), n))
         middles += [(at + long * (k + 0.5) / n, long / n / 2) for k in range(n)]
+        spots += [(x1 + (x2 - x1) * (k + 0.5) / n, y1 + (y2 - y1) * (k + 0.5) / n) for k in range(n)]
         at += long
-    return _Ring(faces, at, middles)
+    bulges = outer and all(a.ux * b.uy - a.uy * b.ux >= -FLAT for a, b in pairwise((*faces, *faces[:1])))
+    return _Ring(faces, at, middles, spots, bulges)
 
 
 class Walls:
@@ -114,38 +125,48 @@ class Walls:
         """Take each separate board as [outline, cut-out, ...] (corners in order) and the board's thickness."""
         self.thick = thick
         self._rings = [_ring(pts, k == 0) for area in areas for k, pts in enumerate(area)]
-        self._known: dict[tuple[Shape, float], Behind] = {}
+        self._known: dict[tuple[Shape, float, float | None], Behind] = {}
 
-    def behind(self, shape: Shape, reach: float) -> Behind:
+    def behind(self, shape: Shape, reach: float, along: float | None = None) -> Behind:
         """Return the pieces of wall that copper on the other side is less than reach (mm) from, by face.
 
-        Callers must not change the answer: it is remembered.
+        along: None for the way along the surface. Else reach is for the way through the air, and this is what is kept
+        along the surface anyway: openings too small to make a difference are left out. Callers must not change the
+        answer: it is remembered.
         """
-        key = shape, reach
+        key = shape, reach, along
         if key not in self._known:
             if len(self._known) >= KEPT:
                 self._known.clear()
             many = None
             if isinstance(shape, Polygon) and len(shape.pts) >= MANY and reach > self.thick:
                 many = Outline(shape, reach - self.thick + STEP)
-            self._known[key] = [found for ring in self._rings for found in self._cross(ring, shape, reach, many)]
+            self._known[key] = [found for ring in self._rings if along is None or self._shorter(ring, reach, along)
+                                for found in self._cross(ring, shape, reach, many, along is not None)]
         return self._known[key]
 
-    def way(self, one: Shape, other: Shape, most: float) -> float:
+    def _shorter(self, ring: _Ring, reach: float, along: float) -> bool:
+        """Return whether a way through the air can be shorter than reach where the one along this wall is along."""
+        saves = 0.0 if ring.bulges else math.hypot(self.thick, ring.long / 2) - self.thick
+        return along < reach + saves
+
+    def way(self, one: Shape, other: Shape, most: float, along: float | None = None) -> float:
         """Return the shortest way from one to other on the other side, or inf when it is most or longer.
+
+        along: see behind().
 
         The pieces make it come out too short by an amount that depends on the end it is measured from. Neither end
         gives too long a way, so the longer answer is the nearer one, and the same whichever shape is named first.
         """
         if math.hypot(self.thick, max(self._apart(one, other), 0.0)) >= most:
             return math.inf   # straight through the board is never longer than round
-        there = self._way_from(one, other, most)
-        return there if there == math.inf else max(there, self._way_from(other, one, most))
+        there = self._way_from(one, other, most, along)
+        return there if there == math.inf else max(there, self._way_from(other, one, most, along))
 
-    def _way_from(self, one: Shape, other: Shape, most: float) -> float:
+    def _way_from(self, one: Shape, other: Shape, most: float, along: float | None) -> float:
         """Return way() as measured from one's end."""
         best = most
-        for face, pieces in self.behind(one, most):
+        for face, pieces in self.behind(one, most, along):
             near = face.clip(other)
             if near is None:
                 continue
@@ -160,11 +181,16 @@ class Walls:
         a, b = bbox(one), bbox(other)
         return math.hypot(max(a[0] - b[2], b[0] - a[2], 0.0), max(a[1] - b[3], b[1] - a[3], 0.0))
 
-    def _cross(self, ring: _Ring, shape: Shape, reach: float, many: Outline | None) -> Behind:
-        """Return behind() for one wall: the best place to enter it for every place to leave it; many: see _starts()."""
+    def _cross(self, ring: _Ring, shape: Shape, reach: float, many: Outline | None, air: bool) -> Behind:
+        """Return behind() for one wall: the best place to enter it for every place to leave it.
+
+        many: see _starts(). air: across the opening too, not only along the wall.
+        """
         starts = self._starts(ring, shape, reach - self.thick, many)
         if not starts:
             return []
+        if air and not ring.bulges:
+            return self._by_face(ring, self._slants(ring, starts, reach))
         n, least = len(ring.middles), min(starts.values())
         far = math.sqrt(max((reach - least) ** 2 - self.thick ** 2, 0.0))   # along the wall
         ends: set[int] = set()
@@ -187,6 +213,26 @@ class Walls:
             if best < reach:
                 found[i] = best
         return self._by_face(ring, found)
+
+    def _slants(self, ring: _Ring, starts: dict[int, float], reach: float) -> dict[int, float]:
+        """Return {piece: way to it, straight across the opening} for the pieces less than reach (mm) away."""
+        best_first = sorted((start, *ring.spots[k], ring.middles[k][1]) for k, start in starts.items())
+        far = math.sqrt(max((reach - best_first[0][0]) ** 2 - self.thick ** 2, 0.0)) + STEP
+        x0, y0, x1, y1 = (pick(at[axis] for at in best_first) + side * far
+                          for pick, side in ((min, -1), (max, 1)) for axis in (1, 2))
+        found: dict[int, float] = {}
+        for i, (x, y) in enumerate(ring.spots):
+            if not (x0 < x < x1 and y0 < y < y1):
+                continue
+            best, half = reach, ring.middles[i][1]
+            for start, xk, yk, half_k in best_first:
+                if start + self.thick >= best:
+                    break
+                apart = max(math.hypot(x - xk, y - yk) - half - half_k, 0.0)
+                best = min(best, start + math.hypot(self.thick, apart))
+            if best < reach:
+                found[i] = best
+        return found
 
     @staticmethod
     def _between(ring: _Ring, i: int, k: int) -> float:

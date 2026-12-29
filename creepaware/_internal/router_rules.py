@@ -82,6 +82,15 @@ class BoardRules:
             self._cache[key] = self.book.creepage(*self._pair(net, obstacle, "track"))
         return self._cache[key]
 
+    def clearance(self, net: str, obstacle: Obstacle) -> float:
+        """Return the way (mm) through the air the rules ask between a track of net and an obstacle's copper."""
+        if obstacle.kind not in KINDS or (obstacle.net and obstacle.net == net):
+            return 0.0
+        key = self._key(net, obstacle, "clearance")
+        if key not in self._cache:
+            self._cache[key] = self.book.clearance(*self._pair(net, obstacle, "track"))
+        return self._cache[key]
+
     def _pair(self, net: str, ob: Obstacle, mover: str) -> tuple[kr.Item, kr.Item]:
         """Return the items rule conditions see: a mover of net and the copper of ob."""
         kind, pad_type, plated = KINDS.get(ob.kind, ("Pad", "", True))

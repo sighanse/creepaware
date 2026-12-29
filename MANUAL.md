@@ -371,13 +371,11 @@ board without any creepage rule; with `--no-creepage-rules`, `route` goes on, on
 
 **The router**
 - It counts the way round slots, cut-outs, unplated holes and notches in the board's edge by the widths of the pollution
-  degree, and always keeps the clearance through the air on one side of the board. A notch counts for at most 10 mm. All of
-  them make it slower.
+  degree, and always keeps the clearance through the air. A notch counts for at most 10 mm. All of them make it slower.
 - It also counts the way to a net on the other side, over the board's edge or through a slot or hole of any width, up to about
   0.2 mm too short. It takes no credit there for another slot in between, so it may keep more distance than needed.
-- That way follows the wall of the slot. Through the air a slanted way across the opening can be shorter, and the router and
-  `pour` don't see it. Where the clearance asked is about as large as the creepage, they can come too close there. The distance
-  check measures it and ends with 1.
+- Through the air a way to the other side may slant across the opening. Beside an outline with notches the router takes the
+  straight line for it, even where the board is in between, so it may keep more distance than needed.
 - Dimensions and tables drawn on a copper layer count as the box round them. A text longer than its table cell isn't seen
   past the cell, because KiCad's Python doesn't report it.
 - Tracks keep off the widest part of countersunk, stepped and back-drilled holes, on both sides.
