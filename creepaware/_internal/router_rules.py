@@ -104,19 +104,24 @@ class BoardRules:
                 ask, drill_of(ob), ob.clearance, ob.opening)
 
     def via_keep(self, net: str, obstacle: Obstacle) -> float:
-        """Return how far (mm) a via centre of net keeps from a pad or a drill, the net's own included.
+        """Return how far (mm) a via centre of net keeps from a pad, a via or a drill, the net's own included.
 
-        Pad: the physical hole clearance (no via in a pad); a drill: the hole-to-hole gap, which KiCad checks
-        within one net too. Everything else 0: inflate() covers it.
+        KiCad checks two gaps within one net too. The physical hole clearance counts both ways: from the via's hole
+        to a pad or another via's ring, and from a drill to the via's own ring. Between two drills the hole-to-hole
+        gap comes on top. Everything else 0: inflate() covers it.
         """
-        pad = obstacle.kind.startswith("pad")
-        if not pad and obstacle.kind not in ("hole", "npth"):
+        drill = obstacle.kind in ("hole", "npth")
+        if not (drill or obstacle.kind == "via" or obstacle.kind.startswith("pad")):
             return 0.0
         key = self._key(net, obstacle, "via_keep")
         if key not in self._cache:
-            gap = (self.book.physical_hole_gap(*self._pair(net, obstacle, "via")) if pad else
-                   self.book.hole_hole(kr.Item(net, "Via"), drill_item(obstacle)))
-            self._cache[key] = self.via(net)[1] / 2 + gap if gap > 0 else 0.0
+            ring, hole = (size / 2 for size in self.via(net))
+            if drill:
+                me, owner = kr.Item(net, "Via"), drill_item(obstacle)
+                asked = [(ring, self.book.physical_hole_gap(owner, me)), (hole, self.book.hole_hole(me, owner))]
+            else:
+                asked = [(hole, self.book.physical_hole_gap(*self._pair(net, obstacle, "via")))]
+            self._cache[key] = max((half + gap for half, gap in asked if gap > 0), default=0.0)
         return self._cache[key]
 
     def least_width(self, net: str) -> float:
@@ -131,7 +136,7 @@ class BoardRules:
         if obstacle.kind in named:
             return named[obstacle.kind]
         if obstacle.net == net:
-            return "no via in a pad"
+            return "no via in a pad" if obstacle.kind.startswith("pad") else "hole clearance"
         if self._from_hole(net, obstacle, mover) >= self.inflate(net, obstacle, mover) > 0:
             return "hole clearance"
         kind, pad_type, plated = KINDS.get(obstacle.kind, ("Pad", "", True))

@@ -3,3 +3,4 @@ out/
 __pycache__/
 .*_cache/
 *.kicad_prl
+*.lck

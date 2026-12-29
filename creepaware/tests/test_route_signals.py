@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -13,8 +14,8 @@ from creepaware._internal import kicad_rules as kr
 from creepaware._internal.board_files import OUT_DIR, check_out, fresh, need_file
 from creepaware._internal.board_model import LAYERS, Board, Obstacle, Pad, Route
 from creepaware._internal.board_reader import pad_shape, read_board
-from creepaware._internal.exact_check import track_break
-from creepaware._internal.final_checks import ignored, unconnected, uncounted, violations
+from creepaware._internal.exact_check import check, track_break
+from creepaware._internal.final_checks import drc, ignored, unconnected, uncounted, violations
 from creepaware._internal.geometry import Capsule, Circle, Polygon, bbox, distance
 from creepaware._internal.net_choice import (
     PLANE_NETS,
@@ -271,6 +272,64 @@ def test_via_keep_from_pads_and_drills() -> None:
     assert rules.via_keep("A", Obstacle("A", both, dot, "hole", "J1")) == pytest.approx(0.2 + 0.25)
     assert rules.via_keep("A", Obstacle("A", both, dot, "hole")) == pytest.approx(0.2 + 1.0)   # no ref: a via's
     assert rules.via_keep("A", Obstacle("A", both, dot, "pad_tht", "J1")) == 0.0
+
+
+def test_via_keep_counts_a_physical_hole_clearance_both_ways() -> None:
+    """Within one net: the via's hole (0.4 mm) to other copper, and a drill to the via's ring (0.8 mm)."""
+    rules = _rules("""(version 1)
+(rule "off own legs" (condition "A.Type == 'Via' && B.Pad_Type == 'Through-hole' && A.Net == B.Net")
+  (constraint physical_hole_clearance (min 0.9mm)))
+(rule "via to via" (condition "A.Type == 'Via' && B.Type == 'Via'")
+  (constraint physical_hole_clearance (min 0.5mm)))""")
+    both, dot = frozenset({0, 1}), Circle(0, 0, 0.2)
+    for kind, ref, want in (("pad_tht", "J1", 0.2 + 0.9), ("hole", "J1", 0.4 + 0.9), ("via", "", 0.2 + 0.5),
+                            ("hole", "", 0.4 + 0.5), ("npth", "H1", 0.2 + 0.25), ("track", "", 0.0)):
+        assert rules.via_keep("A", Obstacle("A", both, dot, kind, ref)) == pytest.approx(want), (kind, ref)
+
+
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="needs KiCad's DRC")
+def test_the_exact_check_finds_the_vias_kicad_finds_too_close_to_holes_of_their_net(tmp_path: Path) -> None:
+    """A via beside a pad's hole and two vias side by side, each a little too close and just far enough."""
+    pcbnew = pytest.importorskip("pcbnew")
+    text = """(version 1)
+(rule "via and holes" (condition "A.Type == 'Via' && A.Net == B.Net && B.Type != 'Track'")
+  (constraint physical_hole_clearance (min 0.9mm)))"""
+    board = pcbnew.BOARD()
+    board.Add(pcbnew.NETINFO_ITEM(board, "A"))
+    net, mm = board.FindNet("A"), pcbnew.FromMM
+    # pad hole 0.55 + ring 0.4 + 0.9 = 1.85 mm (the via's hole asks for 1.75); hole 0.2 + ring 0.4 + 0.9 = 1.5 mm
+    legs, vias = [(20, 1.80), (30, 1.90)], [(40, 1.45), (50, 1.55)]
+    for x, _apart in legs:
+        part = pcbnew.FOOTPRINT(board)
+        part.SetReference(f"J{x}")
+        pad = pcbnew.PAD(part)
+        pad.SetAttribute(pcbnew.PAD_ATTRIB_PTH)
+        pad.SetShape(pcbnew.PAD_SHAPE_CIRCLE)
+        pad.SetSize(pcbnew.VECTOR2I(mm(1.3), mm(1.3)))
+        pad.SetDrillSize(pcbnew.VECTOR2I(mm(1.1), mm(1.1)))
+        pad.SetLayerSet(pad.PTHMask())
+        pad.SetNumber("1")
+        part.Add(pad)
+        board.Add(part)
+        part.SetPosition(pcbnew.VECTOR2I(mm(x), mm(20)))
+        pad.SetNet(net)
+    spots = [x + apart for x, apart in legs + vias] + [x for x, _apart in vias]
+    route = Route("A", vias=[Circle(x, 20, 0.4) for x in spots])
+    found = check(read_board(board), [route], _rules(text))
+    for v in route.vias:
+        via = pcbnew.PCB_VIA(board)
+        via.SetPosition(pcbnew.VECTOR2I(mm(v.x), mm(v.y)))
+        via.SetWidth(mm(0.8))
+        via.SetDrill(mm(0.4))
+        via.SetNet(net)
+        board.Add(via)
+    pcb = tmp_path / "holes.kicad_pcb"
+    board.Save(str(pcb))
+    pcb.with_suffix(".kicad_dru").write_text(text + "\n", encoding="utf-8")
+    kicad = {x for kind, at in violations(drc(pcb, tmp_path / "drc.json", creepage=False))
+             if kind == "hole_clearance" for x, _y in at}
+    assert {int(x // 10) for x in kicad} == {2, 4}
+    assert {int(float(p.split("via (")[1].split(",")[0]) // 10) for p in found} == {2, 4}
 
 
 def test_via_size_is_worked_out_once_per_net(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -77,7 +77,8 @@ class Rules(Protocol):
     obstacle's shape: half the mover's size plus the gap the pair needs. 0 or less: no restriction (same net).
     It may depend on the obstacle's net, kind, ref and drill, never on where its shape lies or how long it is.
     Optional, outside the protocol: via_keep(net, obstacle), how far (mm) a via centre of net keeps from obstacle
-    even when it is the net's own (no via in an SMD pad, the gap between two drills); without it none is kept.
+    even when it is the net's own (no via in an SMD pad, the gaps between two holes and from a hole to a ring);
+    without it none is kept.
     air(net, obstacle, mover), inflate() without creepage: enough where the way round a slot is long enough for
     inflate(); without it a slot is no help. same_kind(obstacle), a value two obstacles share only when all of these
     give the same answer for both, whatever the net: one of them is then asked instead of hundreds.
