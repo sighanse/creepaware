@@ -18,6 +18,8 @@ that is too close.
 - **Measure your boards again** if they have teardrops: `check --fill` and `route` filled the pours once before measuring, but
   KiCad fits its teardrops to a changed pour only in the next fill. One that came too close could be missing, and the board
   passed. They now fill until nothing changes, so a board with teardrops takes longer.
+- `route` keeps the clearance to copper on the other side of the board too, where the way through the air slants across a
+  slot, cut-out or unplated hole. It kept only the way along the surface; the distance check then reported the place.
 - `route` heeds a `physical_hole_clearance` rule both ways within one net. It kept a via's hole off a pad of its own net, but
   not the via's ring off that pad's hole, nor two vias off each other, and its exact check passed what KiCad's DRC then
   reported.

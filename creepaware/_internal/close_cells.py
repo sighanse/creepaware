@@ -12,7 +12,7 @@ from dataclasses import replace
 from itertools import pairwise
 
 from creepaware._internal import sigsearch
-from creepaware._internal.board_model import Keep, Obstacle
+from creepaware._internal.board_model import Apart, Keep, Obstacle
 from creepaware._internal.geometry import Capsule, Circle, Edge, Polygon, Shape, bbox, core
 from creepaware._internal.grid import Grid
 from creepaware._internal.slots import BLOCK, MOST_SIDES, Slots, Ways
@@ -32,7 +32,7 @@ class CloseCells:
         self._fixed: dict[int, tuple[Obstacle, dict[Keep, array[int]]]] = {}
         self._measured: dict[tuple[Shape, Keep], array[int]] = {}   # see past_slots
         self._inside: dict[int, tuple[Polygon, array[int]]] = {}   # polygon (id) -> itself, so the id stays its own
-        self._behind: dict[tuple[Shape, float, float], array[int]] = {}   # see other_side
+        self._behind: dict[tuple[Shape, Apart, float], array[int]] = {}   # see other_side
 
     def within(self, shape: Shape, reach: float) -> array[int]:
         """Return Grid.cells_within(shape, reach); the C code may list a cell twice."""
@@ -67,11 +67,12 @@ class CloseCells:
             return 0.0, 0.0
         return round(reach + self.grid.spare(reach), 6), round(least + self.grid.spare(least), 6)
 
-    def other_side(self, shape: Shape, need: float, half: float) -> array[int]:
+    def other_side(self, shape: Shape, need: Apart, half: float) -> array[int]:
         """Return the cells where a track with this half width is too close to shape on the other side of the board.
 
-        That is where the way over the board's edge or through a cut-out is shorter than need (Walls.behind). Behind
-        a long straight wall, such as a slot's, only the cells on the board's side of it count.
+        That is where the way over the board's edge or through a cut-out is shorter than need (Walls.behind), along
+        the surface or through the air. Behind a long straight wall, such as a slot's, only the cells on the board's
+        side of it count.
         """
         walls, margin = self.walls, self.grid.margin
         if walls is None:
@@ -79,12 +80,14 @@ class CloseCells:
         if (cells := self._behind.get((shape, need, half))) is None:
             found: set[int] = set()
             rest: list[Capsule] = []   # with the distance to keep as their half width
-            for face, pieces in walls.behind(shape, need):
-                caps = [replace(p.line, r=math.hypot(need - p.behind + half, margin)) for p in pieces]
-                if face.long < LONG_FACE:
-                    rest += caps
-                else:
-                    found.update(c for c in self._in_any(caps) if face.side(*self.grid.centre(c)) > -half - margin)
+            along, air = need
+            for keep, behind in (along, walls.behind(shape, along)), (air, walls.behind(shape, air, along)):
+                for face, pieces in behind:
+                    caps = [replace(p.line, r=math.hypot(keep - p.behind + half, margin)) for p in pieces]
+                    if face.long < LONG_FACE:
+                        rest += caps
+                    else:
+                        found.update(c for c in self._in_any(caps) if face.side(*self.grid.centre(c)) > -half - margin)
             found.update(self._in_any(rest))
             if len(self._behind) >= MOST_MEASURED:
                 self._behind.clear()

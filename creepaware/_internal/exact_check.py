@@ -1,7 +1,6 @@
 """Check routes on exact distances between shapes, without a grid, against the same gaps the router keeps."""
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable, Iterator
 
 from creepaware._internal.board_model import (
@@ -12,7 +11,7 @@ from creepaware._internal.board_model import (
     Route,
     Rules,
     air,
-    creepage,
+    apart,
     is_own,
     one_of_each,
     via_keep,
@@ -35,16 +34,20 @@ def track_break(rules: Rules, net: str, layer: int, track: Capsule, ob: Obstacle
                 board: Board) -> tuple[float, float] | None:
     """Return (gap, gap needed) in mm if a track of net on a layer is too close to ob, else None (exact).
 
-    The way along the surface counts for the creepage part of the gap: round the board's slots, and to copper on the
-    other side over the board's walls.
+    The way along the surface counts for the creepage part of the gap: round the board's slots. To copper on
+    the other side both ways count, over the board's walls and through the air of its openings.
     """
     if is_own(net, ob):
         return None
     slots = board.slots
     if layer not in ob.layers:
-        need = creepage(rules, net, ob) if board.walls else 0.0
-        way = board.walls.way(ob.shape, track, need - EPS) if board.walls else math.inf
-        return (way, need) if way < need else None
+        if not board.walls:
+            return None
+        along, clear = apart(rules, net, ob)
+        ways = ((board.walls.way(ob.shape, track, along - EPS), along),
+                (board.walls.way(ob.shape, track, clear - EPS, along), clear))
+        short = [(way, need) for way, need in ways if way < need]
+        return max(short, key=lambda s: s[1] - s[0], default=None)
     keep = rules.inflate(net, ob, "track")
     if keep <= 0:   # no restriction; a no-go area without a gap of its own has keep = half the width, need = 0
         return None

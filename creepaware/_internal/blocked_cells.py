@@ -15,6 +15,7 @@ from creepaware._internal.board_model import (
     LAYERS,
     NOBODYS,
     ROUTE_KINDS,
+    Apart,
     Board,
     Covered,
     Gaps,
@@ -23,7 +24,7 @@ from creepaware._internal.board_model import (
     Route,
     Rules,
     air,
-    creepage,
+    apart,
     foreign,
     islands,
     via_keep,
@@ -69,7 +70,7 @@ class BlockedCells:
         self._tht: dict[str, set[int]] = {}   # see tht_cells
         self._no_pour: dict[int, Obstacle] = {}   # areas without pours (index) as keep-outs, see pour_cells
         self._kinds: tuple[int, list[Obstacle], list[Obstacle]] | None = None   # see _key
-        self._route_gaps: dict[tuple[str, str, str], tuple[Keep, Keep, float]] = {}   # see _gaps
+        self._route_gaps: dict[tuple[str, str, str], tuple[Keep, Keep, Apart | None]] = {}   # see _gaps
 
     @property
     def fast(self) -> sigsearch.Searcher | None:
@@ -99,8 +100,13 @@ class BlockedCells:
                            self._distinct([*self.board.obstacles, *probes]))
         _n, vias, every = self._kinds
         return (r.width(net), r.via(net), tuple(round(via_keep(r, net, o), 4) for o in vias),
-                tuple(round(self.through(net, o), 4) for o in every),
+                tuple(self._rounded(net, o) for o in every),
                 tuple(round(k, 4) for o in every for m in ("track", "via") for k in self.keeps(net, o, m)))
+
+    def _rounded(self, net: str, ob: Obstacle) -> Apart | None:
+        """Return through() for a profile key."""
+        need = self.through(net, ob)
+        return need and (round(need[0], 4), round(need[1], 4))
 
     def _distinct(self, obstacles: Sequence[Obstacle]) -> list[Obstacle]:
         """Return one of each kind of obstacle the rules can tell apart (all of them for rules that can't say)."""
@@ -141,14 +147,14 @@ class BlockedCells:
         keep = self.rules.inflate(net, ob, mover)
         return keep, min(keep, air(self.rules, net, ob, mover)) if self.board.slots else keep
 
-    def through(self, net: str, ob: Obstacle) -> float:
-        """Return the creepage from a track of net to ob when that is on the other side only; 0: any way is enough.
+    def through(self, net: str, ob: Obstacle) -> Apart | None:
+        """Return what a track of net keeps from ob when that is on the other side only; None: any way is enough.
 
         A net's own obstacles get the gap another net would keep, as in keeps().
         """
         walls = self.board.walls
-        need = creepage(self.rules, net, foreign(net, ob)) if walls else 0.0
-        return need if walls and need > walls.thick else 0.0
+        need = apart(self.rules, net, foreign(net, ob)) if walls else None
+        return need if walls and need and max(need) > walls.thick else None
 
     def _mark_fixed(self, prof: Profile, ob: Obstacle) -> None:
         """Block the cells of prof that its nets' track and via centres must not use because of the fixed ob."""
@@ -191,17 +197,17 @@ class BlockedCells:
             yield "via", LAYERS, Capsule(v.x, v.y, v.x, v.y, v.r)
             yield "hole", LAYERS, Capsule(v.x, v.y, v.x, v.y, drill / 2)
 
-    def _gaps(self, prof: Profile, net: str, kind: str) -> tuple[Keep, Keep, float]:
+    def _gaps(self, prof: Profile, net: str, kind: str) -> tuple[Keep, Keep, Apart | None]:
         """Return how far a track and a via centre of prof's nets keep from a route of net's copper of one kind.
 
-        Last comes the creepage a track keeps from it on the other side (through). 0 where they needn't. The size
+        Last comes what a track keeps from it on the other side (through). 0 where they needn't. The size
         and shape of the copper don't matter to the rules (Rules.inflate).
         """
         key = (prof.rep, net, kind)
         if key not in self._route_gaps:
             ob = Obstacle(net, frozenset(LAYERS), Circle(0.0, 0.0, self.rules.via(net)[1] / 2), kind)
             track, via = (self.close.with_margin(self.keeps(prof.rep, ob, mover)) for mover in ("track", "via"))
-            self._route_gaps[key] = track, via, self.through(prof.rep, ob) if kind == "track" else 0.0
+            self._route_gaps[key] = track, via, self.through(prof.rep, ob) if kind == "track" else None
         return self._route_gaps[key]
 
     def route_cells(self, prof: Profile, route: Route) -> Covered:

@@ -70,6 +70,9 @@ class Pad:
         return distance(self.inside or self.shape, x, y) <= 0
 
 
+Apart = tuple[float, float]     # mm between copper on the two sides of the board: on the surface, and through the air
+
+
 class Rules(Protocol):
     """What the router needs to know about sizes and gaps; router_rules.py implements it from kicad_rules.
 
@@ -84,6 +87,7 @@ class Rules(Protocol):
     give the same answer for both, whatever the net: one of them is then asked instead of hundreds.
     creepage(net, obstacle): the way (mm) along the surface a track of net keeps from obstacle's copper, asked for
     copper on the other side of the board (Board.walls); without it the two sides don't matter to each other.
+    clearance(net, obstacle): the same through the air; without it only the way along the surface counts.
     """
 
     def width(self, net: str) -> float:
@@ -115,6 +119,12 @@ def creepage(rules: Rules, net: str, obstacle: Obstacle) -> float:
     """Return rules.creepage(net, obstacle) (see Rules), 0 for rules without it."""
     ask = getattr(rules, "creepage", None)
     return float(ask(net, obstacle)) if ask is not None else 0.0
+
+
+def apart(rules: Rules, net: str, obstacle: Obstacle) -> Apart:
+    """Return what a track of net keeps from an obstacle's copper on the other side of the board."""
+    ask = getattr(rules, "clearance", None)
+    return creepage(rules, net, obstacle), float(ask(net, obstacle)) if ask is not None else 0.0
 
 
 def drill_of(ob: Obstacle) -> float:
@@ -155,8 +165,8 @@ class Board:
 Keep = tuple[float, float]      # how far a centre keeps off (mm): along the surface, and through the air
 
 
-# per ROUTE_KINDS: how far track and via centres keep off, and the creepage to tracks on the other side of the board
-Gaps = tuple[tuple[Keep, Keep, float], ...]
+# per ROUTE_KINDS: how far track and via centres keep off, and what tracks on the other side of the board keep
+Gaps = tuple[tuple[Keep, Keep, Apart | None], ...]
 
 
 # Cells, each once: track centres per layer, via centres. As text: Python 3.11 can't run array[int]
