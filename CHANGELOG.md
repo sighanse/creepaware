@@ -7,6 +7,10 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+### Added
+- `pour`: draws a ground pour that keeps the creepage distances too, which KiCad's own fill doesn't, with vias that join
+  its two sides, and checks the result. The board you give it stays as it is.
+
 ### Fixed
 - `route` heeds a `physical_hole_clearance` rule both ways within one net. It kept a via's hole off a pad of its own net, but
   not the via's ring off that pad's hole, nor two vias off each other, and its exact check passed what KiCad's DRC then

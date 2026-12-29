@@ -16,7 +16,7 @@ TRIES = 8               # --tries without a number
 MAX_ROUNDS = 500        # --negotiate: the default is 24, more than a few hundred only costs time
 
 
-def _positive(text: str) -> float:
+def positive(text: str) -> float:
     """Return text as a float > 0 (argparse type for sizes in mm)."""
     try:
         v = float(text)
@@ -27,9 +27,9 @@ def _positive(text: str) -> float:
     return v
 
 
-def _cell(text: str) -> float:
+def cell_size(text: str) -> float:
     """Return text as a grid step (argparse type): MIN_CELL to MAX_CELL mm."""
-    v = _positive(text)
+    v = positive(text)
     if not MIN_CELL <= v <= MAX_CELL:
         raise argparse.ArgumentTypeError(f"grid step must be {MIN_CELL} to {MAX_CELL} mm, got {text}")
     return v
@@ -56,7 +56,7 @@ def _neck(text: str) -> tuple[str, float]:
     name, sep, width = text.rpartition("=")
     if not sep or not name:
         raise argparse.ArgumentTypeError(f"must be NET=MM, got {text}")
-    return name, _positive(width)
+    return name, positive(width)
 
 
 def _shown(*defaults: object) -> str:
@@ -89,7 +89,7 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--nets", nargs="+", help="route only these nets (KiCad wildcards)")
     ap.add_argument("--exclude", nargs="+", default=[], help="leave these nets out (wildcards)")
     grid = ap.add_mutually_exclusive_group()
-    grid.add_argument("--cell", type=_cell, default=DEFAULTS.cell, help="grid step in mm (default: %(default)s)")
+    grid.add_argument("--cell", type=cell_size, default=DEFAULTS.cell, help="grid step in mm (default: %(default)s)")
     grid.add_argument("--auto", action="store_true", help="try grid steps from coarse to fine "
                       f"({', '.join(f'{c:g}' for c in AUTO_CELLS)} mm) until every net is complete, keep the best; "
                       f"negotiates {AUTO_ROUNDS} rounds unless --negotiate says otherwise")
@@ -111,7 +111,7 @@ def options(argv: list[str] | None) -> argparse.Namespace:
                     help="nets of a ground plane (wildcards), left to their pour unless --planes or --nets says "
                     "otherwise; none after the option: every net is a signal "
                     f"(default: {_shown(*own.plane_nets)})")
-    ap.add_argument("--planes", type=_positive, nargs="?", const=PLANE_TRACK, default=0.0, metavar="MM",
+    ap.add_argument("--planes", type=positive, nargs="?", const=PLANE_TRACK, default=0.0, metavar="MM",
                     help="also route the --plane-nets as MM wide tracks (default %(const)s), the "
                     "skeleton a pour then thickens")
     ap.add_argument("--order", type=int, default=0, metavar="N",

@@ -5,11 +5,11 @@ import collections
 import json
 import shutil
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from creepaware._internal import board_copper, gap_check, kicad_cli, progress, surface
+from creepaware._internal import board_copper, gap_check, kicad_cli, notices, progress, surface
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.board_files import FILLED, copy_rules, fresh, load_board
 from creepaware._internal.errors import BoardError
@@ -74,6 +74,43 @@ def ignored(report: dict[str, Any], *, creepage: bool = True) -> list[str]:
     """
     fine = IGNORED | COSMETIC | (set() if creepage else {"creepage"})
     return sorted({str(c.get("key")) for c in report.get("ignored_checks", [])} - fine)
+
+
+@dataclass(frozen=True)
+class Drc:
+    """What KiCad's DRC says of a board that it didn't say of the board it was made from."""
+
+    fresh: list[Any]      # the violations, as violations() has them
+    lost: list[str]       # types KiCad may have stopped counting
+    off: list[str]        # types the project tells it to ignore
+
+    @classmethod
+    def between(cls, before: dict[str, Any], after: dict[str, Any], *, creepage: bool = True) -> Drc:
+        """Return the difference of two reports. creepage: as for drc()."""
+        return cls(list((violations(after) - violations(before)).elements()), uncounted(after),
+                   ignored(after, creepage=creepage))
+
+    @property
+    def failed(self) -> bool:
+        """Return True if something is wrong, or may be."""
+        return bool(self.fresh or self.lost)
+
+    def tell(self) -> None:
+        """Print it, and warn of what the project ignores."""
+        print("KiCad DRC, new against the input board: " + (", ".join(f"{k} {v}" for k, v in self._new().most_common())
+                                                            or "none"))
+        if self.lost:
+            print(f"NOT ALL COUNTED: KiCad stops at some {CAP} of a kind, so new ones may be missing: "
+                  f"{', '.join(self.lost)}")
+        if self.off:
+            notices.warn(f"the project tells KiCad's DRC to ignore {', '.join(self.off)}")
+
+    def data(self) -> dict[str, object]:
+        """Return it for the JSON report."""
+        return {"new_violations": dict(self._new()), "not_all_counted": self.lost, "ignored": self.off}
+
+    def _new(self) -> collections.Counter[str]:
+        return collections.Counter(kind for kind, _places in self.fresh)
 
 
 def unconnected(report: dict[str, Any], nets: set[str]) -> dict[str, list[dict[str, Any]]]:
@@ -185,7 +222,8 @@ class Distances:
             out += ["NOT NEW, but too close: the parts, or tracks already drawn", *_listed(self.before)]
         if self.pours:
             out.append("  KiCad fills a pour to the clearance, not to the creepage: where one of "
-                       f"{', '.join(self.pours)} is too close, give its zone a clearance as large as the creepage")
+                       f"{', '.join(self.pours)} is too close, draw it with `pour --replace`, or give its zone a "
+                       "clearance as large as the creepage")
         return out + (["  " + self.how.text()] if self.how else [])
 
     def data(self) -> dict[str, object]:
@@ -224,17 +262,25 @@ def distances(source: Path, routed: Path, book: kr.RuleBook, degree: int = surfa
         apart = open_nets(gap_check.fill(copy), copy, set(poured), loose or {})
         if skipped:
             return Distances(notes=told, skipped=skipped, apart=apart)
-        board = load_board(copy)
-        full = [z for z in board_copper.zones_of(board) if board_copper.filled(*z)]   # KiCad leaves some empty for good
-        bad = [g for g in gap_check.check(board, book, full, degree) if not g.part]
-        if bad:
-            progress.say("the board as it was, without pours:", stage=True)
-        old = gap_check.check(start, book, [], degree) if bad else []
+        return against(start, copy, book, degree, Distances(notes=told, file=copy.name, apart=apart))
     except BoardError as e:
         return Distances(failed=str(e), notes=told)
+
+
+def against(start: Any, pcb: Path, book: kr.RuleBook, degree: int, known: Distances) -> Distances:
+    """Return known with the safety distances of a filled board file, told apart from those of start.
+
+    start: the board as it was, loaded; its pours don't count.
+    """
+    board = load_board(pcb)
+    full = [z for z in board_copper.zones_of(board) if board_copper.filled(*z)]   # KiCad leaves some empty for good
+    bad = [g for g in gap_check.check(board, book, full, degree) if not g.part]
+    if bad:
+        progress.say("the board as it was, without pours:", stage=True)
+    old = gap_check.check(start, book, [], degree) if bad else []
     before = [any(gap_check.same_place(g, o) for o in old) for g in bad]
     new = [g for g, was in zip(bad, before, strict=True) if not was]
     pours = {z.GetNetname() for z, _layer in full} & {n for g in new if g.kind == gap_check.CREEPAGE
                                                       for n in (g.net, g.other)}
-    return Distances(new, [g for g, was in zip(bad, before, strict=True) if was], notes=told, file=copy.name,
-                     how=gap_check.method_of(board, degree), apart=apart, pours=sorted(pours))
+    return replace(known, new=new, before=[g for g, was in zip(bad, before, strict=True) if was],
+                   how=gap_check.method_of(board, degree), pours=sorted(pours))

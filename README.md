@@ -56,17 +56,19 @@ For your own board, first write its creepage rules: [Rules for your own board](M
 |---|---|
 | `rules BOARD [NET NET]` | Shows which nets are in which class and the distances the rules ask, or those between two nets and which rule asks them |
 | `route BOARD` | Routes the signals into a copy, then runs KiCad's DRC on it and measures the distances with the pours filled |
+| `pour BOARD` | Draws a ground pour that keeps the creepage distances, in a copy, with vias between its two sides, and checks it the same way |
 | `check BOARD` | Measures the distances on any filled board; `--fill` fills the pours in a copy first |
 | `check BOARD NET NET` | Shows how near two nets come, and where |
 | `demo` | Writes the demo board |
 | `report COMMAND ...` | Runs one of these commands and writes what a fault report needs, without the board |
 
 - `COMMAND --help` lists all options.
-- `route` and `check` can also write the result for other programs (`--json FILE`) and draw every problem
-  (`--picture FILE.svg`).
+- `route`, `pour` and `check` can also write the result for other programs (`--json FILE`); `route` and `check` can draw
+  every problem (`--picture FILE.svg`).
 - `check --distances FILE.md` writes a record for a product's papers: how near the net classes come, also where that is far enough.
-- **In automatic checks use `--strict`:** `route` and `check` then also fail on a warning, such as a rule that fits nothing.
-- **Exit code 0** means that nothing **that was measured** is too close and, for `route`, that every net is complete.
+- **In automatic checks use `--strict`:** `route`, `pour` and `check` then also fail on a warning, such as a rule that fits nothing.
+- **Exit code 0** means that nothing **that was measured** is too close and that every net is complete (`route`) or
+  every pad of the net is joined (`pour`).
 
 ## What a pass doesn't say
 - **It doesn't say that your rules are right.** Run `rules` first, look for each dangerous net in its class, and compare the
