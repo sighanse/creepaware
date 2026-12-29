@@ -7,7 +7,10 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
-Nothing yet.
+### Fixed
+- `route` heeds a `physical_hole_clearance` rule both ways within one net. It kept a via's hole off a pad of its own net, but
+  not the via's ring off that pad's hole, nor two vias off each other, and its exact check passed what KiCad's DRC then
+  reported.
 
 ## [0.1.0] - 2026-12-28
 The first release, tested on Linux only.

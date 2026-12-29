@@ -331,7 +331,7 @@ board without any creepage rule; with `--no-creepage-rules`, `route` goes on, on
   jumper's, isn't seen; KiCad's DRC judges it at the end.
 - A pad drawn by hand in several pieces counts as one piece, with the room between them filled.
 - `physical_clearance` and `physical_hole_clearance` also hold within one net. The router heeds that only for a via in or beside a
-  pad; KiCad's DRC checks the rest.
+  pad or another via, both ways: from its hole to their copper, and from their holes to its ring. KiCad's DRC checks the rest.
 
 **The distance check**
 - Clearance is what KiCad asks: the last rule that fits, else the net classes. A clearance set on a single pad, part or zone
