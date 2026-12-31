@@ -62,10 +62,15 @@ def violations(report: dict[str, Any]) -> collections.Counter[tuple[str, tuple[t
                                if not v.get("excluded"))
 
 
-def uncounted(report: dict[str, Any]) -> list[str]:
-    """Return the types of violation KiCad may have stopped counting: a new one could be among those left out."""
+def _full(report: dict[str, Any]) -> set[str]:
+    """Return the types of violation KiCad may have stopped counting."""
     count = collections.Counter(v["type"] for v in report.get("violations", []))
-    return sorted(kind for kind, n in count.items() if n >= CAP and kind not in COSMETIC)
+    return {kind for kind, n in count.items() if n >= CAP}
+
+
+def uncounted(report: dict[str, Any]) -> list[str]:
+    """Return those of _full() where a new fault among the ones left out would matter."""
+    return sorted(_full(report) - COSMETIC)
 
 
 def ignored(report: dict[str, Any], *, creepage: bool = True) -> list[str]:
@@ -87,9 +92,13 @@ class Drc:
 
     @classmethod
     def between(cls, before: dict[str, Any], after: dict[str, Any], *, creepage: bool = True) -> Drc:
-        """Return the difference of two reports. creepage: as for drc()."""
-        return cls(list((violations(after) - violations(before)).elements()), uncounted(after),
-                   ignored(after, creepage=creepage))
+        """Return the difference of two reports. creepage: as for drc().
+
+        Of a cosmetic type that is more common than KiCad counts, another part may be listed each time: no news.
+        """
+        some = COSMETIC & (_full(before) | _full(after))
+        new = violations(after) - violations(before)
+        return cls([v for v in new.elements() if v[0] not in some], uncounted(after), ignored(after, creepage=creepage))
 
     @property
     def failed(self) -> bool:

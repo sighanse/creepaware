@@ -20,6 +20,8 @@ that is too close.
 - **Measure your boards again** if you went by `route` alone: it could miss that a new track is too close, when the same two pieces
   of copper were closer still somewhere else before routing. It listed only that old place, as `NOT NEW`, and could end with 0.
   `check` failed such a board all the same.
+- `route` and `pour` could fail on a board with some 200 or more messages of a cosmetic kind, such as footprints whose library KiCad
+  doesn't find: KiCad lists only 199 of them, and not the same ones before and after.
 
 ### Changed
 - `pour` turns every pad's thermal spokes to the angle that gives it the most, not only those of pads KiCad finds joined too
