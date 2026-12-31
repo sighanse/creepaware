@@ -20,7 +20,6 @@ from creepaware._internal import (  # noqa: E402 (after the skip)
     final_checks,
     gap_check,
     pour_board,
-    pour_draw,
 )
 from creepaware._internal.geometry import Capsule, Circle, Polygon, distance  # noqa: E402
 from creepaware._internal.pour_board import main  # noqa: E402
@@ -187,28 +186,6 @@ def test_a_board_too_big_for_the_memory_is_refused(routed: Path, tmp_path: Path,
         main([str(routed), "--out", str(tmp_path / "no.kicad_pcb")])
     assert stop.value.code == 2
     assert "GB of memory" in capsys.readouterr().err
-
-
-def test_a_pad_no_angle_helps_keeps_its_own(routed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """fill() tries every angle once and ends."""
-    _code, _report = run(routed, tmp_path / "p.kicad_pcb", "--replace")
-    board = pcbnew.LoadBoard(str(tmp_path / "p.kicad_pcb"))
-    pad = next(p for p in board.GetPads() if p.GetNetname() == "GND")
-    bad = {"violations": [{"type": "starved_thermal", "items": [{"uuid": pad.m_Uuid.AsString()}]}]}
-    fills: list[Path] = []
-
-    def fill(path: Path) -> dict[str, Any]:
-        fills.append(path)
-        return bad
-
-    monkeypatch.setattr(gap_check, "fill", fill)
-    report, turned = pour_draw.fill(tmp_path / "p.kicad_pcb", "GND")
-    assert report is bad
-    assert turned == {}
-    assert len(fills) <= len(pour_draw.TURNS) + 3   # the first, one per angle, its own again, the last
-    after = pcbnew.LoadBoard(str(tmp_path / "p.kicad_pcb"))
-    assert [p.GetThermalSpokeAngleDegrees() for p in after.GetPads()] == [
-        p.GetThermalSpokeAngleDegrees() for p in board.GetPads()]
 
 
 def star(corners: int, turned: bool = False) -> Polygon:

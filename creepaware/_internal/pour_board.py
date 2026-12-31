@@ -7,9 +7,9 @@
 
 KiCad fills a zone to the clearance, not to the creepage. So this draws the zones themselves no nearer to other copper
 than the rules ask, along the surface too: on both sides, round everything on the board and the outlines of the other
-nets' zones (pour_plan.py). Stitching vias join the sides. A pad with too few thermal spokes gets them turned
-(pour_draw.py). The copy is filled, and KiCad's DRC and the distance check judge it (final_checks.py). Exit 0 only when
-the pour joins every pad of the net and nothing new is too close.
+nets' zones (pour_plan.py, pour_draw.py). Stitching vias join the sides. Each pad's thermal spokes are turned to where
+most of them reach the pour (thermal_spokes.py). The copy is filled, and KiCad's DRC and the distance check judge it
+(final_checks.py). Exit 0 only when the pour joins every pad of the net and nothing new is too close.
 """
 from __future__ import annotations
 
@@ -31,13 +31,14 @@ from creepaware._internal.errors import BoardError, as_exit
 from creepaware._internal.final_checks import Distances, Drc, against, drc, open_nets
 from creepaware._internal.net_choice import PLANE_TRACK, find, find_planes
 from creepaware._internal.own_pours import pours
-from creepaware._internal.pour_draw import draw, fill
+from creepaware._internal.pour_draw import draw
 from creepaware._internal.pour_plan import plan
 from creepaware._internal.route_options import cell_size, positive
 from creepaware._internal.route_runs import RUN_BYTES, memory
 from creepaware._internal.router_rules import BoardRules
 from creepaware._internal.router_settings import Settings
 from creepaware._internal.sigroute import Router
+from creepaware._internal.thermal_spokes import fill
 from creepaware._internal.tries import free_memory
 
 CELL = 0.2          # mm
@@ -163,7 +164,7 @@ def fill_and_judge(board: Any, net: str, loose: dict[str, int], book: kr.RuleBoo
         shutil.copyfile(args.pcb, before)
         copy_rules(args.pcb, before)
         old = gap_check.settle(before)
-        new, turned = fill(work, net)
+        new, turned = fill(work, net, book)
         apart = open_nets(new, work, {net}, loose).get(net, [])
         start = load_board(args.pcb)
         far = distances(start, work, book, args)

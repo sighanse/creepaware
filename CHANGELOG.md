@@ -8,6 +8,9 @@ that is too close.
 
 ## [Unreleased]
 ### Changed
+- `pour` turns every pad's thermal spokes to the angle that gives it the most, not only those of pads KiCad finds joined too
+  weakly, and no longer takes the first angle KiCad accepts. It takes longer where pads lack spokes: KiCad fills the board up
+  to four times more.
 - `pour` draws its outline in seconds where it took minutes: round zones of other nets, whose rounded edges have thousands of
   short sides.
 
