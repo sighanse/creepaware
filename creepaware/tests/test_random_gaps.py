@@ -65,6 +65,10 @@ class Box:
         """Return True if p is in a cut-out wide enough to count, its corners left round by the cutter."""
         return min(self.w, self.h or self.w) > CUTTER and self._off(p, CUTTER) < -1e-6
 
+    def inside(self, p: Point) -> float:
+        """Return how deep p lies in the cut-out, its corners left round by the cutter (outside: 0 or less)."""
+        return -self._off(p, CUTTER)
+
     def corners(self) -> list[Point]:
         """Return the corners of a box, in order round it."""
         c, s = math.cos(self.angle), math.sin(self.angle)
@@ -386,6 +390,25 @@ def _shape(board: Any, kind: Any, start: Any, end: Any) -> None:
     board.Add(piece)
 
 
+def odd_way(made: Plan, g: gc.Gap) -> list[str]:
+    """Return what is wrong with the way drawn for a gap along the surface: its ends, its length, or what it crosses."""
+    if g.kind != gc.CREEPAGE or not g.path:
+        return []
+    way = [((x - 30, y - 20), ("top", "bottom").index(side)) for x, y, side in g.path]
+    lines = {"LINE": made.nets[0], "GND": made.nets[1]}
+    out = [f"end not on {net}" for net, (p, side) in ((g.net, way[0]), (g.other, way[-1]))
+           if min((t.off(p) for t in lines[net] if t.side == side), default=math.inf) > 0.03]
+    legs = list(itertools.pairwise(way))
+    long = sum(math.hypot(q[0] - p[0], q[1] - p[1], THICK if s != t else 0) for (p, s), (q, t) in legs)
+    walls = any(s != t for (_p, s), (_q, t) in legs)   # drawn straight, where the way may follow a corner of the wall
+    if long > g.gap + 0.03 or (long < g.gap - 0.01 and not walls):
+        out.append(f"{long:.3f} mm long")
+    if any(c.stops((c.x, c.y)) and c.inside(p) > 0.02
+           for c in made.cuts for (a, s), (b, t) in legs if s == t for p in between(a, b, LOOK)):
+        out.append("over a cut-out")
+    return [f"way of {gc.line(g)}: {text}" for text in out]
+
+
 def compare(seed: int) -> tuple[list[str], list[str]]:
     """Return the figures of a seed's board, "where: check / reference", and those that don't agree."""
     made = plan(seed)
@@ -394,14 +417,15 @@ def compare(seed: int) -> tuple[list[str], list[str]]:
     need = random.Random(-seed - 1).uniform(3.0, 10.0)  # noqa: S311 (test boards)
     rule = f'(version 1)(rule "far" (condition "A.NetName != B.NetName") (constraint creepage (min {need:.3f}mm)))'
     got: dict[str, float] = {}
+    said, wrong = [], []
     for g in gc.check(board_of(made), kr.RuleBook({"Default": kr.NetClass("Default")}, [], rules=kr.parse_rules(rule))):
         if {g.net, g.other} == {"LINE", "GND"}:   # the pad of an unplated hole counts as metal: not looked at here
             got[g.layer] = min(g.gap, got.get(g.layer, math.inf))
+            wrong += odd_way(made, g)
     ref = Reference(made, need + 0.5)
     (a_top, a_low), (b_top, b_low) = ([[t for t in net if t.side == s] for s in (0, 1)] for net in made.nets)
     real = {"top": ref.one_side(a_top, b_top), "bottom": ref.one_side(a_low, b_low),
             "round the edge": min(ref.through(a_top, b_low), ref.through(a_low, b_top))}
-    said, wrong = [], []
     for where, far in real.items():
         mine = got.get(where, math.inf)
         text = f"{where}: check {mine:.3f}, reference {far:.3f}, asked {need:.3f}"

@@ -31,8 +31,8 @@ def test_over_the_edge_and_where() -> None:
     """Straight down the edge: 1 + 1.6 + 1 mm, crossing it beside the copper."""
     way = board().way(box(1, 8, 3, 9), box(1, 8, 3, 9), 6, through=True)
     assert way is not None
-    length, place = way
-    assert length == pytest.approx(3.6, abs=0.01)
+    place = way.at
+    assert way.mm == pytest.approx(3.6, abs=0.01)
     assert place is not None
     assert place[0] == 0
     assert 8 * MM <= place[1] <= 9 * MM
@@ -87,8 +87,8 @@ def test_round_a_corner_and_then_down_another_slots_wall() -> None:
 def test_a_free_line_needs_no_search() -> None:
     """A straight free way is just its length, and copper that overlaps is 0 mm apart, however far."""
     plain = board((30, 5, 32, 15))
-    assert plain.way(box(1, 1, 5, 5), box(4, 4, 8, 8), 6) == (0.0, None)
-    assert plain.way(box(1, 1, 19, 19), box(9, 9, 11, 11), 3) == (0.0, None)
+    assert plain.way(box(1, 1, 5, 5), box(4, 4, 8, 8), 6) == surface.Way(0.0, None)
+    assert plain.way(box(1, 1, 19, 19), box(9, 9, 11, 11), 3) == surface.Way(0.0, None)
     way = plain.way(box(1, 1, 5, 5), box(8, 9, 9, 10), 6)
     assert way is not None
     assert way[0] == pytest.approx(5.0, abs=1e-4)

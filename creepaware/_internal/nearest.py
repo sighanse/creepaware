@@ -10,7 +10,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 
 from creepaware._internal import board_copper as bc
-from creepaware._internal import gap_check, progress
+from creepaware._internal import close_places, gap_check, progress
 from creepaware._internal.gap_check import CLEARANCE, CREEPAGE, LEAST, Gap, Ruler
 
 FAR = 30.0               # mm, how far a single pair is looked for, or twice what is asked when that is more
@@ -104,23 +104,25 @@ def _straight(ruler: Ruler, a: str, b: str, far: float) -> Gap | None:
     import pcbnew
     layers = (pcbnew.F_Cu, pcbnew.B_Cu)
     places = []
-    for layer in layers:
-        one, two = sorted((ruler.copper[a][layer], ruler.copper[b][layer]), key=lambda shape: shape.TotalVertices())
+    for side, layer in enumerate(layers):
+        (one, _), (two, net) = sorted(((ruler.copper[n][layer], n) for n in (a, b)),
+                                      key=lambda pair: pair[0].TotalVertices())
         if bc.meet(one, two, far).OutlineCount():
             gap, at = bc.distance(one, two, far)
-            places.append((gap, layer, layer, at.x, at.y))
+            path = close_places.straight(one, two, at, side)
+            places.append((gap, layer, layer, at.x, at.y, path if net == b else path[::-1]))
     for top, low in ((a, b), (b, a)):
         best = min((p[0] for p in places), default=far)   # a way to the other side only counts when it is shorter
         one, two = ruler.copper[top][layers[0]], ruler.copper[low][layers[1]]
-        if one.TotalVertices() > two.TotalVertices():   # through_air() looks at the first one more often
-            one, two = two, one
         if best > ruler.thick and one.OutlineCount() and two.OutlineCount() and (
                 way := ruler.ground.through_air(one, two, best)):
-            places.append((way[0], *layers, *way[1]))
+            x, y, _side = way.path[1]   # where it takes the rim
+            places.append((way.mm, *layers, x, y, way.path if top == a else way.path[::-1]))
     if not places:
         return None
-    gap, near, other, x, y = min(places)
-    return Gap(a, b, gap_check.side_name(near, other), 0.0, gap, pcbnew.ToMM(x), pcbnew.ToMM(y), kind=CLEARANCE)
+    gap, near, other, x, y, path = min(places)
+    return Gap(a, b, gap_check.side_name(near, other), 0.0, gap, pcbnew.ToMM(x), pcbnew.ToMM(y), kind=CLEARANCE,
+               path=gap_check.on_page(path))
 
 
 @dataclass(frozen=True)

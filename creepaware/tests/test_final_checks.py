@@ -1,6 +1,7 @@
 """Tests for what is read from KiCad's own check, and for the files KiCad writes beside a board."""
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import subprocess
@@ -13,8 +14,10 @@ import pytest
 pytest.importorskip("pcbnew")   # comes with KiCad; without it this module is skipped
 import pcbnew
 
-from creepaware._internal import board_files, final_checks, kicad_cli, kicad_rules
+from creepaware._internal import board_files, final_checks, gap_check, kicad_cli, kicad_rules
 from creepaware._internal.errors import BoardError
+from creepaware.tests.test_close_places import rules
+from creepaware.tests.test_gap_check import OX, OY, add_part, board_with
 
 
 def fault(x: float, *, excluded: bool = False) -> dict[str, Any]:
@@ -204,3 +207,26 @@ def test_a_project_with_a_line_break_in_a_name_is_refused(net_settings: str, tmp
     pro.write_text(f'{{"net_settings": {net_settings}}}', encoding="utf-8")
     with pytest.raises(ValueError, match="control character"):
         kicad_rules.load(pro)
+
+
+def test_a_new_place_is_not_hidden_by_an_older_one(tmp_path: Path) -> None:
+    """The new track is one piece of copper with the pad that was too close before: its own place is told as new."""
+    book = rules("creepage", 6)
+
+    def made(*route: tuple[float, float]) -> Any:
+        board = board_with(("LINE", "F", 40, 50), ("GND", "F", 90, 50))
+        add_part(board, "R1", ("GND", 44, 47))
+        for a, b in itertools.pairwise(route):
+            track = pcbnew.PCB_TRACK(board)
+            track.SetStart(pcbnew.VECTOR2I_MM(OX + a[0], OY + a[1]))
+            track.SetEnd(pcbnew.VECTOR2I_MM(OX + b[0], OY + b[1]))
+            track.SetNet(board.FindNet("GND"))
+            board.Add(track)
+        return board
+    routed = tmp_path / "routed.kicad_pcb"
+    assert made((44, 47), (46, 50), (44.8, 53)).Save(str(routed))
+    told = final_checks.against(made(), routed, book, 2, final_checks.Distances())
+    [old], [new] = [[g for g in gaps if g.kind == gap_check.CREEPAGE] for gaps in (told.before, told.new)]
+    assert round(old.y - OY) == 47
+    assert round(new.y - OY) == 53
+    assert new.gap == pytest.approx(4.2, abs=0.05)

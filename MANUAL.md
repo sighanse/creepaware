@@ -293,6 +293,10 @@ you fill the board yourself, do it twice.
 **How exact:** a gap shown may be up to 0.02 mm smaller than the real one, never larger. A distance up to 0.005 mm short passes
 as rounding. The command prints this, with the pollution degree and the slot width it used.
 
+**Every place:** all places that are too close are listed, not only the nearest one of two nets. Tracks side by side are one
+place, however long they are, and so are two places that hardly part. A slot can count twice, once for each of its ends. Two
+nets that come too close in the same spot along the surface and through the air are listed once for each.
+
 **Two nets only:** `check BOARD LINE GND` says how near these two come along the surface and through the air, where, and what is
 asked. It looks 30 mm far, or twice the distance asked if that is more, and also measures nets that no rule asks anything of. A
 part of the name is enough if only one net ends so. It ends with 1 if the two are too close, but a 0 says nothing of the rest of
@@ -323,7 +327,7 @@ Ctrl-C ends with 130. [What a version may change](#what-a-version-may-change) ha
 | `warnings` | Every warning of the run, as text |
 | `input_id` | Fingerprint of the board with its `.kicad_pro` and `.kicad_dru`. If it differs, the report is about another version |
 | `measuring` | Pollution degree, slot width, board thickness and how exact (in `route`: under `distances`) |
-| `gaps`, `too_close` | Per place: the nets, `needed_mm`, `gap_mm`, the `rule` that asks it, and where the two are nearest: `x_mm`, `y_mm` in KiCad's page coordinates, as on the screen. `without_tracks` (`check`): true where it is as close without tracks, vias and pours. `route` lists the places that were as close before routing, because of parts or tracks already drawn, as `too_close_before` |
+| `gaps`, `too_close` | Per place: the nets, `needed_mm`, `gap_mm`, the `rule` that asks it, and where the two are nearest: `x_mm`, `y_mm` in KiCad's page coordinates, as on the screen. `path`: the way from `net` to `other`, bend by bend, each `[x, y, side]`; empty where they touch. `without_tracks` (`check`): true where it is as close without tracks, vias and pours. `route` lists the places that were as close before routing, because of parts or tracks already drawn, as `too_close_before` |
 | `left_to_pour` | `route`: the nets not routed because a pour or their own zones carry them. `not_joined_by_pour` under `distances`: per net, the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
 | `only_pair` | `check BOARD NET NET`: the two nets. `creepage` and `clearance` then hold what is asked (`needed_mm`, the most if it differs with the kind of copper: `needed_differs`), how far was looked (`searched_mm`) and the `nearest` place, or `null` |
 | `nearest` | `check --distances`: per two net classes and distance asked, the nearest place, or `more_than_mm`. Own pads that a part's rule accepts are only under `gaps` |
@@ -332,12 +336,12 @@ Ctrl-C ends with 130. [What a version may change](#what-a-version-may-change) ha
 | `nets` | `route`: per net, complete or not, and `why`: `cause`, `spots` with `room_mm`, `needed_mm`, `missing_mm` and `rules`, `nets_in_way`, `advice`, `text` |
 
 `--json-brief` leaves out what is well. For `route` that is complete nets, whole planes and the `text` of the reasons, which
-only repeats their fields; for `check` it is accepted gaps. The report then says `"brief": true`, and `complete` and `routed`,
-or `accepted`, still count what was left out.
+only repeats their fields; for `check` it is accepted gaps and the `path` of each gap. The report then says `"brief": true`,
+and `complete` and `routed`, or `accepted`, still count what was left out.
 
-**`--picture FILE.svg`** draws the board with a number at every problem. The first 24 also get a close-up with the two nets in
-colour, the distance asked as a circle, and the text of the screen; the others get their number and text. Any browser opens
-the file.
+**`--picture FILE.svg`** draws the board with a number at every problem. The first 24 also get a close-up with the two nets
+in colour, the measured way between them as a black line, the distance asked as a circle, and the text of the screen; the
+others get their number and text. Any browser opens the file.
 
 ## Use from Python
 The module `creepaware.api` is for other programs. Run them with KiCad's Python, with the folder that holds `creepaware/` on the

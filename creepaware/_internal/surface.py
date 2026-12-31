@@ -18,9 +18,9 @@ from __future__ import annotations
 import heapq
 import itertools
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 from creepaware._internal.slots import nearest
 
@@ -30,9 +30,21 @@ GROOVES = {1: 0.25, 2: 1.0, 3: 1.5}   # mm, a narrower slot is bridged by dirt: 
 DEGREE = 2           # the pollution degree unless told otherwise: indoors, dirt that may conduct when damp now and then
 ROUNDING = 0.01      # mm, a slot this much narrower than the groove width still counts: drawn at just that width
 STEP = 50_000        # nm, between the places where a way may cross a wall
+FENCE = 50_000       # nm, how far into a cut-out the fence starts that closes off a way round it
+MOST_WAYS = 10       # ways round one cut-out after another that are looked for between two pieces of copper
 
 Point = tuple[float, float]
 Edge = tuple[float, float, float, float]
+Stop = tuple[float, float, int]   # a place on a way, and its side: 0 the one the way starts on, 1 the other one
+
+
+class Way(NamedTuple):
+    """A way between copper: its length, a place on it, its bends with both ends, and the wall it crosses (-1: none)."""
+
+    mm: float
+    at: Point | None
+    path: tuple[Stop, ...] = ()
+    wall: int = -1
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +68,14 @@ def rings(shape: Any) -> Iterator[list[Point]]:
 def edges(shape: Any) -> list[Edge]:
     """Return the straight pieces of a shape's outlines."""
     return [(*a, *b) for ring in rings(shape) for a, b in zip(ring, ring[1:] + ring[:1], strict=True)]
+
+
+def foot(shape: Any, x: float, y: float) -> Point:
+    """Return the place of a shape nearest to x, y: that place itself when it lies inside."""
+    import pcbnew
+    if shape.Contains(pcbnew.VECTOR2I(round(x), round(y))):
+        return x, y
+    return min((nearest(e, x, y) for e in edges(shape)), key=lambda p: math.dist(p, (x, y)))
 
 
 def box_of(x0: int, y0: int, x1: int, y1: int) -> Any:
@@ -145,10 +165,10 @@ class Surface:
         box.BooleanIntersection(self.gone)
         return not box.OutlineCount()
 
-    def way(self, a: Any, b: Any, most: float, through: bool = False) -> tuple[float, Point | None] | None:
+    def way(self, a: Any, b: Any, most: float, through: bool = False) -> Way | None:
         """Return the shortest way from copper a to copper b if it is shorter than most (mm), else None.
 
-        The result is the length (mm) and a place on the way: where it ends at b or, for a way through to the other
+        The place given is where the way ends at b or, for a way through to the other
         side, where it crosses the wall; None where the two overlap. Both shapes should be cut to what lies near (within
         most of the other one): every edge of theirs is looked at.
         """
@@ -157,44 +177,77 @@ class Surface:
             short = pcbnew.SHAPE_POLY_SET(a)
             short.BooleanIntersection(b)
             if short.OutlineCount():
-                return 0.0, None
+                return Way(0.0, None)
         return _Search(self, a, b, most, through).run()
 
-    def through_air(self, a: Any, b: Any, most: float) -> tuple[float, Point] | None:
+    def more_ways(self, a: Any, b: Any, most: float, first: Way, through: bool = False) -> Iterator[Way]:
+        """Yield the ways left when first, which way() gave, is closed off, then the next one, and so on.
+
+        One through an opening or over the edge: with that wall taken away. One round a slot's end: with the slot made
+        longer there. A straight one ends the search: close_places.py finds those that are left.
+        """
+        search, last = _Search(self, a, b, most, through), first
+        for _ in range(MOST_WAYS):
+            if not search.close_off(last) or not (found := search.run()):
+                return
+            yield found
+            last = found
+
+    def free(self, path: Sequence[Stop]) -> bool:
+        """Return True if the straight lines of a way on one side stay on the board."""
+        import pcbnew
+        ends = [pcbnew.VECTOR2I(round(x), round(y)) for x, y, _side in path]
+        return not any(self.gone.Collide(pcbnew.SEG(p, q), 0) for p, q in itertools.pairwise(ends))
+
+    def through_air(self, a: Any, b: Any, most: float) -> Way | None:
         """Return the shortest way through the air from copper a to copper b on the other side, if below most (mm).
 
-        It goes straight to a rim, through the opening or past the edge, and straight on: (mm, where it takes the rim).
-        Never longer than way(..., through=True), which keeps to the wall.
+        It goes straight to a rim, through the opening or past the edge, and straight on; the place given is where it
+        takes the rim. Never longer than way(..., through=True), which keeps to the wall.
         """
+        best: Way | None = None
+        for wall in range(len(self.rims)):
+            best = self._past(wall, a, b, best.mm if best else most) or best
+        return best
+
+    def through_each(self, a: Any, b: Any, most: float) -> Iterator[Way]:
+        """Yield the shortest way of through_air() past each rim: the edge, and every opening."""
+        for wall in range(len(self.rims)):
+            if way := self._past(wall, a, b, most):
+                yield way
+
+    def _past(self, wall: int, a: Any, b: Any, most: float) -> Way | None:
+        """Return the shortest way through the air past one rim, if below most (mm)."""
         import pcbnew
-        best, where = float(pcbnew.FromMM(most)), None
+        best, ends = float(pcbnew.FromMM(most)), None
 
-        def far(shape: Any, p: Point) -> float:
-            return math.sqrt(shape.SquaredDistance(pcbnew.VECTOR2I(round(p[0]), round(p[1])), False))
-
-        def rims_near(shape: Any) -> list[list[tuple[float, Point]]]:
-            """Return, per wall, (distance, place) for the places near enough to a shape."""
+        def near(shape: Any) -> list[tuple[float, Point]]:
+            """Return (distance, place) for the places of the rim near enough to a shape."""
             box = around(shape, most).BBox()
             x0, y0, x1, y1 = box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom()
-            return [[(away, (x, y)) for x, y, _s in wall if x0 < x < x1 and y0 < y < y1
-                     and (away := far(shape, (x, y))) + self.thick < best] for _long, wall in self.walls]
+            return [(away, (x, y)) for x, y, _s in self.walls[wall][1] if x0 < x < x1 and y0 < y < y1
+                    and (away := math.sqrt(shape.SquaredDistance(pcbnew.VECTOR2I(round(x), round(y)), False)))
+                    + self.thick < best]
 
-        for rim, near, ends in zip(self.rims, rims_near(a), rims_near(b), strict=True):
-            if not near or not ends:
-                continue
-            there = {p: two for two, p in ends}
-            for one, p in near:   # straight down
-                if one + there.get(p, math.inf) + self.thick < best:
-                    best, where = one + there[p] + self.thick, p
-            ends.sort()
-            for one, p in sorted(near):   # at a slant
-                for two, q in ends:
-                    if one + two + self.thick >= best - 1:
-                        break
-                    flat = math.sqrt((best - one - two) ** 2 - self.thick ** 2)   # as far as it may go sideways
-                    if math.dist(p, q) < flat and (side := self._outside(rim, p, q, flat)) < flat:
-                        best, where = one + two + math.hypot(side, self.thick), p
-        return (float(pcbnew.ToMM(round(best))), where) if where else None
+        if not (starts := near(a)) or not (there := near(b)):
+            return None
+        far = {p: two for two, p in there}
+        for one, p in starts:   # straight down
+            if one + far.get(p, math.inf) + self.thick < best:
+                best, ends = one + far[p] + self.thick, (p, p)
+        there.sort()
+        for one, p in sorted(starts):   # at a slant
+            for two, q in there:
+                if one + two + self.thick >= best - 1:
+                    break
+                flat = math.sqrt((best - one - two) ** 2 - self.thick ** 2)   # as far as it may go sideways
+                if math.dist(p, q) < flat and (side := self._outside(self.rims[wall], p, q, flat)) < flat:
+                    best, ends = one + two + math.hypot(side, self.thick), (p, q)
+        if ends is None:
+            return None
+        p, q = ends
+        path = (*foot(a, *p), 0), (*p, 0), (*q, 1), (*foot(b, *q), 1)
+        return Way(float(pcbnew.ToMM(round(best))), p, path, wall)
 
     def _outside(self, rim: list[Point], p: Point, q: Point, most: float) -> float:
         """Return the shortest way beside the board from p to q on a rim, seen from above; inf: most or longer."""
@@ -234,7 +287,9 @@ class _Search:
         self.nodes: list[Node] = []
         self.ahead: list[float] = []     # per node: at least this far from b
         self.behind: list[float] = []    # per node: at least this far from a
-        self.ends: dict[int, Point] = {}   # node -> where the straight line from it ends at b; -1: the line from a
+        self.ends: dict[int, Point] = {}     # node -> where the straight line from it ends at b; -1: the line from a
+        self.starts: dict[int, Point] = {}   # node -> where the straight line to it starts at a; -1: the line to b
+        self.barred: set[int] = set()        # walls no way may cross any more
         self._collect(through)
 
     def _collect(self, through: bool) -> None:
@@ -276,8 +331,8 @@ class _Search:
                 return far, (px, py)
         return math.inf, (x, y)
 
-    def _direct(self) -> tuple[float, Point]:
-        """Return the shortest free straight line between the two shapes, and its end at b.
+    def _direct(self) -> tuple[float, Point, Point]:
+        """Return the shortest free straight line between the two shapes, and its ends at a and b.
 
         One end is a corner of one of them.
         """
@@ -287,10 +342,10 @@ class _Search:
                   for p in (nearest(e, *c) for e in self.a_edges)]
         for far, x1, y1, x2, y2 in sorted(line for line in lines if line[0] < self.most):
             if self._sees(x1, y1, x2, y2):
-                return far, (x2, y2)
-        return math.inf, (0.0, 0.0)
+                return far, (x1, y1), (x2, y2)
+        return math.inf, (0.0, 0.0), (0.0, 0.0)
 
-    def run(self) -> tuple[float, Point | None] | None:
+    def run(self) -> Way | None:
         """Return the shortest way (see Surface.way)."""
         start, goal, order = -1, len(self.nodes), itertools.count()
         heap: list[tuple[float, int, float, int, int, bool]] = []   # least total, order, length so far, from, to, sure
@@ -317,7 +372,7 @@ class _Search:
                     push(real, one, two, True)
                     continue
             if two == goal:
-                return self.pcb.ToMM(round(length)), self._crossing(came, one) if self.drop else self.ends[one]
+                return self._as_way(self.pcb.ToMM(round(length)), came, one)
             done[two], came[two] = length, one
             if self.nodes[two].side == 1 or not self.drop:
                 push(length + self.ahead[two], two, goal, False)
@@ -333,29 +388,62 @@ class _Search:
             if node.side == here.side:   # to a corner, or on the first side to the place where it takes the wall
                 if node.wall < 0 or (here.wall < 0 and here.side == 0):
                     yield i, math.dist((here.x, here.y), (node.x, node.y)), False
-            elif here.side == 0 and node.wall == here.wall >= 0:
+            elif here.side == 0 and node.wall == here.wall >= 0 and here.wall not in self.barred:
                 along = abs(node.along - here.along)
                 yield i, math.hypot(self.drop, min(along, self.surface.walls[here.wall][0] - along)), True
 
     def _length(self, one: int, two: int, so_far: float, goal: int) -> float:
         """Return the real length of a way whose last leg is one -> two (infinite: something is between them)."""
         if two == goal:
-            last, self.ends[one] = (self._direct() if one < 0 else
-                                    self._reach(self.b_edges, self.b, *self._at(one), self.most - so_far))
+            if one < 0:
+                last, self.starts[one], self.ends[one] = self._direct()
+            else:
+                last, self.ends[one] = self._reach(self.b_edges, self.b, *self._at(one), self.most - so_far)
             return so_far + last
         if one < 0:
-            return self._reach(self.a_edges, self.a, *self._at(two), self.most - self.ahead[two])[0]
+            last, self.starts[two] = self._reach(self.a_edges, self.a, *self._at(two), self.most - self.ahead[two])
+            return last
         line = (*self._at(one), *self._at(two))
         return so_far + math.dist(line[:2], line[2:]) if self._sees(*line) else math.inf
 
     def _at(self, i: int) -> Point:
         return self.nodes[i].x, self.nodes[i].y
 
-    def _crossing(self, came: list[int], last: int) -> Point | None:
-        """Return where the way ending at node last crossed the wall."""
-        while last >= 0:
-            before = came[last]
-            if before >= 0 and self.nodes[before].side != self.nodes[last].side:
-                return self._at(last)
-            last = before
-        return None
+    def _as_way(self, mm: float, came: list[int], last: int) -> Way:
+        """Return the way that ends with node last, before the straight line to b (-1: there is only that line)."""
+        nodes = [last] if last >= 0 else []
+        while nodes and came[nodes[-1]] >= 0:
+            nodes.append(came[nodes[-1]])
+        nodes.reverse()
+        path = [(*self.starts[nodes[0] if nodes else -1], 0)]
+        path += [(n.x, n.y, n.side) for n in (self.nodes[i] for i in nodes)]
+        path.append((*self.ends[last], 1 if self.drop else 0))
+        if not self.drop:
+            return Way(mm, self.ends[last], tuple(path))
+        low = next(self.nodes[i] for i in nodes if self.nodes[i].side)   # the first place on the other side
+        return Way(mm, (low.x, low.y), tuple(path), low.wall)
+
+    def close_off(self, way: Way) -> bool:
+        """Close a way and all beside it off for run(): return False when it is a straight one, or none."""
+        if way.wall >= 0:
+            self.barred.add(way.wall)
+            return True
+        bends = way.path[1:-1]
+        for k in sorted(range(len(bends)), key=lambda i: abs(2 * i + 1 - len(bends))):   # the middle one first
+            (px, py, _), (x, y, _), (qx, qy, _) = way.path[k:k + 3]
+            back, on = math.dist((px, py), (x, y)), math.dist((x, y), (qx, qy))
+            if min(back, on) == 0:
+                continue
+            dx, dy = (x - px) / back + (x - qx) / on, (y - py) / back + (y - qy) / on   # away from the cut-out
+            if (long := math.hypot(dx, dy)) > 1e-6:
+                self._fence(x, y, dx / long, dy / long)
+                return True
+        return False
+
+    def _fence(self, x: float, y: float, dx: float, dy: float) -> None:
+        """Make a cut-out longer: a thin wall from its corner x, y on, as far as any way goes."""
+        fence = self.pcb.SHAPE_POLY_SET()
+        fence.NewOutline()
+        for along, across in ((-FENCE, -EASE), (self.most, -EASE), (self.most, EASE), (-FENCE, EASE)):
+            fence.Append(round(x + dx * along - dy * across), round(y + dy * along + dx * across))
+        self.gone.BooleanAdd(fence)
