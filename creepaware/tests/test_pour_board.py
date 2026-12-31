@@ -1,6 +1,7 @@
 """The command `pour` on the demo board: distances, vias, spokes, options and what it refuses."""
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import random
@@ -210,12 +211,35 @@ def test_a_pad_no_angle_helps_keeps_its_own(routed: Path, tmp_path: Path, monkey
         p.GetThermalSpokeAngleDegrees() for p in board.GetPads()]
 
 
+def star(corners: int, turned: bool = False) -> Polygon:
+    """Return a star with this many corners round (1, 1), its points wound the other way when turned."""
+    at = [(1 + r * math.cos(a), 1 + r * math.sin(a)) for k in range(corners)
+          for r, a in [((2.0, 0.8)[k % 2], 2 * math.pi * k / corners)]]
+    return Polygon(tuple(reversed(at) if turned else at))
+
+
+@pytest.mark.parametrize("by", [0.0, 0.3, 2.0])
 @pytest.mark.parametrize("shape", [Circle(1, 2, 0.5), Capsule(0, 0, 3, 1, 0.4), Capsule(2, 2, 2, 2, 0.3),
-                                   Polygon(((0, 0), (3, 0), (3, 1), (1, 1), (1, 3), (0, 3)))])
-def test_widened_covers_the_distance_and_hardly_more(shape: Circle | Capsule | Polygon) -> None:
-    """Every point nearer than the distance lies in one of the polygons, none much farther off does."""
-    rng, areas = random.Random(1), [Polygon(tuple(p)) for p in widened(shape, 2.0)]  # noqa: S311 (test points)
+                                   Polygon(((0, 0), (3, 0), (3, 1), (1, 1), (1, 3), (0, 3))),
+                                   Polygon(tuple((1 + 2 * math.cos(a / 150), 1 + 2 * math.sin(a / 150))
+                                                 for a in range(942))), star(9 * 2), star(9 * 2, turned=True)])
+def test_widened_covers_the_distance_and_hardly_more(shape: Circle | Capsule | Polygon, by: float) -> None:
+    """Every point nearer than the distance lies in the wider shape, none much farther off does."""
+    rng, wide = random.Random(1), widened(shape, by)  # noqa: S311 (test points)
     for _ in range(4000):
         x, y = rng.uniform(-4, 7), rng.uniform(-4, 7)
-        away, inside = distance(shape, x, y), min(distance(a, x, y) for a in areas) <= 0
-        assert inside if away < 2.0 else not inside or math.isclose(away, 2.0, abs_tol=ROUND + 0.001)
+        away, inside = distance(shape, x, y), wide.Contains(pcbnew.VECTOR2I_MM(x, y))
+        assert inside if away < by - 1e-5 else not inside or away <= by + 2 * ROUND + 0.001
+    for k in range(wide.OutlineCount()):   # a side that cut a little off would slip between the points
+        chain = wide.Outline(k)
+        ends = [(chain.CPoint(n).x / 1e6, chain.CPoint(n).y / 1e6) for n in range(chain.PointCount())]
+        for (x0, y0), (x1, y1) in itertools.pairwise([*ends, ends[0]]):
+            for t in (0.0, 0.25, 0.5, 0.75):
+                assert distance(shape, x0 + t * (x1 - x0), y0 + t * (y1 - y0)) >= by - 1e-5
+
+
+def test_a_round_edge_of_many_sides_is_widened_at_once() -> None:
+    """A zone's outline may have thousands of short sides: the wider one has no more corners for that."""
+    ring = Polygon(tuple((20 * math.cos(k * math.tau / 3600), 20 * math.sin(k * math.tau / 3600))
+                         for k in range(3600)))
+    assert widened(ring, 4.0).TotalVertices() <= 2 * 3600
