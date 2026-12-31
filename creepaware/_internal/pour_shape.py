@@ -42,15 +42,23 @@ def _bar(a: Pt, b: Pt, r: float) -> list[Pt]:
             for (x, y), turn in ((b, -math.pi / 2), (a, math.pi / 2)) for k in range(half + 1)]
 
 
-def widened(shape: Shape, by: float) -> list[list[Pt]]:
-    """Return polygons that together cover all that is nearer than by (mm) to shape, and hardly more."""
+def widened(shape: Shape, by: float) -> Any:
+    """Return all that is nearer than by (mm) to shape, and hardly more, as one KiCad shape."""
+    import pcbnew
+
     match shape:
         case Circle(x, y, r):
-            return [_bar((x, y), (x, y), r + by)]
+            return _polygon(_bar((x, y), (x, y), r + by))
         case Capsule(x1, y1, x2, y2, r):
-            return [_bar((x1, y1), (x2, y2), r + by)]
+            return _polygon(_bar((x1, y1), (x2, y2), r + by))
         case Polygon(pts):
-            return [list(pts), *(_bar(a, b, by) for a, b in zip(pts, (*pts[1:], pts[0]), strict=True) if by > 0)]
+            out = _polygon(pts)
+            out.Simplify()   # one that crosses itself has no clear inside to grow from
+            if by > 0:   # as a whole: a zone's round edge has thousands of sides, and a bar round each takes minutes
+                # KiCad's corners lie on the true curve: the sides between them cut it, by a little more than it is told
+                out.Inflate(pcbnew.FromMM(by + ROUND), pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS,
+                            pcbnew.FromMM(0.8 * ROUND))
+            return out
 
 
 def _squares(cells: bytes, router: Router, grow: float) -> Any:
@@ -123,8 +131,7 @@ def shape_of(router: Router, net: str, layer: int, cells: bytes, rings: Sequence
     out.BooleanAdd(wide)
     off = pcbnew.SHAPE_POLY_SET()
     for shape, keep in shapes:
-        for points in widened(shape, keep + SPARE):
-            off.Append(_polygon(points))
+        off.Append(widened(shape, keep + SPARE))
     for ring in rings[1:]:
         off.Append(_polygon(ring.pts))
     off.Simplify()
