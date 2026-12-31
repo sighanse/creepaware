@@ -160,8 +160,8 @@ def settle(path: Path) -> dict[str, Any]:
                      "no telling what copper the board will have")
 
 
-def filled_copy(pcb: Path, folder: Path) -> tuple[Any, bc.Zones]:
-    """Return a board file's copy in folder with its zones filled anew, and those of its zones that have copper then.
+def filled_copy(pcb: Path, folder: Path) -> tuple[Any, bc.Zones, dict[str, Any]]:
+    """Return a board file's copy in folder with its zones filled anew, those with copper then, and fill()'s report.
 
     KiCad leaves a zone empty that has no room or joins nothing: those are named on stderr.
     """
@@ -169,12 +169,12 @@ def filled_copy(pcb: Path, folder: Path) -> tuple[Any, bc.Zones]:
     for ext in (".kicad_pcb", ".kicad_pro", ".kicad_dru"):
         if pcb.with_suffix(ext).is_file():
             shutil.copyfile(pcb.with_suffix(ext), copy.with_suffix(ext))
-    settle(copy)
+    said = settle(copy)
     board = load_board(copy)
     zones = [z for z in bc.zones_of(board) if bc.filled(*z)]
     if empty := bc.unfilled([z for z in bc.zones_of(board) if not drawings.part_of(z[0])]):
         print(f"zones KiCad leaves empty: {', '.join(empty)}", file=sys.stderr)
-    return board, zones
+    return board, zones, said
 
 
 def needed(book: kr.RuleBook, a: str, b: str) -> float:
