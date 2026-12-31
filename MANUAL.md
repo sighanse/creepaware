@@ -197,8 +197,13 @@ ground there, draw a rule area that forbids pours.
 | `--cell MM` | The grid step, 0.2 mm if not given. A finer one finds narrower ways and takes longer |
 
 **Vias and pads:** a via of the pour has the size of the net's class. Its ring stays 0.5 mm off every pad of the net, so it
-doesn't carry off the heat the pad's thermal spokes are there to keep. Where KiCad gives a pad too few spokes, `pour` turns
-them and says so.
+doesn't carry off the heat the pad's thermal spokes are there to keep.
+
+**Thermal spokes:** KiCad draws four a pad and drops those that meet no copper, near the pour's edge for example. `pour` looks
+at twelve angles for every pad, turns its spokes to where most of them should reach the pour, and says which it turned. KiCad
+then fills the board again, up to four times, and the spokes are counted: a pad that got fewer than expected tries another
+angle or goes back, and so do the pads round one that is left too weakly joined. Pads of one part with the same number turn together. A pad that gains nothing keeps its angle, and only
+pads of the poured net turn.
 
 **The result** is filled and judged as in `route`: KiCad's DRC may find nothing new, every pad of the net must be joined, and the
 filled copper must keep the distances. Else it ends with 1, and the board is written all the same, to look at. A pad stays

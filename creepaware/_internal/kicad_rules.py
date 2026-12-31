@@ -27,6 +27,7 @@ take wildcards on the right side only; memberOfFootprint(), hasNetclass() and ne
 """
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import re
@@ -74,6 +75,7 @@ _CMP = ("==", "!=", "<", "<=", ">", ">=")
 LENGTH_KEYS = frozenset({"clearance", "creepage", "hole_clearance", "physical_hole_clearance", "hole_to_hole",
                          "edge_clearance", "physical_clearance", "track_width", "via_diameter", "hole_size",
                          "annular_width"})
+RELIEF_KEYS = {"thermal_relief_gap": "min", "thermal_spoke_width": "opt"}   # and the value KiCad draws with
 
 
 def wildcard_match(name: str, pattern: str) -> bool:
@@ -614,6 +616,7 @@ class Rule:
     condition: Node | None
     mins: dict[str, float]
     air: dict[str, float] = field(default_factory=dict)   # clearance and physical_clearance, each by itself
+    relief: dict[str, float] = field(default_factory=dict)   # RELIEF_KEYS: how pads are joined to pours
     test: Test | None = field(init=False, repr=False, compare=False)   # condition compiled, for matching()
 
     def __post_init__(self) -> None:
@@ -800,6 +803,14 @@ class RuleBook:
                 return best, True
         return best, False
 
+    def relief(self, kind: str, pad: Item, zone: Item, layer: str) -> float | None:
+        """Return the size (mm) the last rule that surely fits gives one of RELIEF_KEYS, None when none does."""
+        for rule in reversed(self.rules):
+            if kind in rule.relief and _layer_applies(rule.layer, layer) and (
+                    rule.test is None or True in (rule.test(pad, zone, self), rule.test(zone, pad, self))):
+                return rule.relief[kind]
+        return None
+
     def spacing_source(self, a: Item, b: Item) -> str:
         """Return what sets spacing(a, b): the custom rule, the net class or the board's own minimum, by name."""
         creepage = self.creepage(a, b)
@@ -906,6 +917,15 @@ def _one(clause: list[SExp]) -> str:
     return " ".join(words)
 
 
+def _relief(kind: str, values: list[SExp]) -> dict[str, float]:
+    """Return {kind: mm} from a constraint of RELIEF_KEYS; one it can't read is left out: no distance hangs on it."""
+    for value in values:
+        if isinstance(value, list) and value[:1] == [RELIEF_KEYS[kind]]:
+            with contextlib.suppress(ValueError):
+                return {kind: _mm(_one(value))}
+    return {}
+
+
 def parse_rules(text: str, warnings: list[str] | None = None) -> list[Rule]:
     """Return the custom rules of a .kicad_dru file's text (constraint min values in mm).
 
@@ -921,6 +941,7 @@ def parse_rules(text: str, warnings: list[str] | None = None) -> list[Rule]:
         name, layer, cond = str(form[1]), None, None
         mins: dict[str, float] = {}
         air: dict[str, float] = {}
+        relief: dict[str, float] = {}
         for part in form[2:]:
             if not isinstance(part, list) or not part:
                 continue
@@ -949,9 +970,11 @@ def parse_rules(text: str, warnings: list[str] | None = None) -> list[Rule]:
                                 air[kind] = _mm(_one(limits["min"]))
                         except ValueError as e:
                             raise ValueError(f"rule {name!r}: {kind} {e}") from None
+                case ["constraint", str(kind), *values] if kind in RELIEF_KEYS:
+                    relief |= _relief(kind, values)
                 case _:
                     pass   # other clauses (severity, ...) don't concern routing
-        rules.append(Rule(name, layer, cond, mins, air))
+        rules.append(Rule(name, layer, cond, mins, air, relief))
     return rules
 
 
