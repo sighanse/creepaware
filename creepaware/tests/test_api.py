@@ -14,6 +14,7 @@ from creepaware._internal import demo_board, gap_check
 FIELDS = {   # the first ones in order: a caller may give them by place
     "Gap": "net other layer need gap x y part rule",
     "Obstacle": "net layers shape kind ref pad clearance opening",
+    "Checked": "gaps kicad", "Fault": "kind error text x y", "Verdict": "faults cosmetic excluded lost off",
     "Pad": "net layers shape x y ref tht name inside",
     "Board": "area obstacles pads",
     "OpenBoard": "board rules router plane_nets",
@@ -22,6 +23,7 @@ FIELDS = {   # the first ones in order: a caller may give them by place
 SIGNATURES = {   # parameters without their types; a new one may only come last, and with a default
     api.open_board: "pcb reserve=None settings=Settings() plane_nets=('GND',) degree=2",
     api.distances: "pcb degree=2",
+    api.check_board: "pcb degree=2",
     api.drc: "pcb report creepage=True",
     api.zone_filled: "zone layer",
     api.arc_points: "a m b step",
@@ -70,6 +72,7 @@ def test_every_member_the_docstring_names_is_there() -> None:
     grid = api.Grid((0.0, 0.0, 2.0, 1.0), 0.5)
     board = api.Board((0.0, 0.0, 2.0, 1.0), [], [])
     there = {"Router": set(dir(api.Router)) | {"grid", "routes", "pads_of"}, "Grid": set(dir(grid)),
+             "Verdict": set(dir(api.Verdict)) | {f.name for f in dataclasses.fields(api.Verdict)},
              "BoardRules": set(dir(api.BoardRules)), "Board": set(dir(board))}
     for name, members in there.items():
         line = re.search(rf"^    {name} +(\w.*)$", api.__doc__ or "", re.MULTILINE)

@@ -780,7 +780,8 @@ def test_a_rule_between_look_alike_nets_is_no_idle_rule() -> None:
 
 def test_a_fill_that_failed_stops(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Zones KiCad could not fill are never taken for filled: the message says why."""
-    monkeypatch.setattr("subprocess.run", lambda *_a, **_k: types.SimpleNamespace(returncode=3, stderr="no board"))
+    monkeypatch.setattr("creepaware._internal.kicad_cli._run",
+                        lambda *_a: types.SimpleNamespace(returncode=3, stderr="no board"))
     with pytest.raises(BoardError, match=r"could not fill .*no board"):
         gc.fill(tmp_path / "b.kicad_pcb")
 

@@ -40,7 +40,6 @@ from creepaware._internal import (
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.board_files import load_board
 from creepaware._internal.errors import BoardError, as_exit
-from creepaware._internal.final_checks import drc
 from creepaware._internal.net_choice import find
 
 
@@ -53,7 +52,8 @@ class Input:
     zones: bc.Zones | None      # see board_copper.copper_of()
     inner: list[str]            # copper layers left out on demand
     pours: str                  # how the copper zones were filled
-    kicad: kicad_verdict.Verdict | None   # what KiCad's DRC says, None: not asked
+    file: Path                  # the board itself, or the copy that was filled
+    said: dict[str, Any] | None   # KiCad's DRC report of the fill, creepage left out
 
 
 def options(argv: list[str] | None) -> argparse.Namespace:
@@ -90,8 +90,8 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     return args
 
 
-def read(args: argparse.Namespace) -> Input:
-    """Return the board and its rules, filled anew where that was asked for; stop on a board that can't be judged."""
+def read(args: argparse.Namespace, folder: Path) -> Input:
+    """Return the board and its rules, with --fill of a filled copy in folder; stop on a board that can't be judged."""
     fitness.warn()
     book = gap_check.read_rules(args.pcb) if args.nets else gap_check.rules_of(args.pcb)
     board = load_board(args.pcb)
@@ -99,24 +99,16 @@ def read(args: argparse.Namespace) -> Input:
     if why := fitness.refusal(inner, args.ignore_inner_layers):
         raise BoardError(why)
     zones, pours = None, "none"
-    creepage = args.drc and bool(gap_check.beyond_nets(book, board, small=True))   # what is left to KiCad
-    kicad = None
-    with tempfile.TemporaryDirectory() as name:
-        folder, judged = Path(name), args.pcb
-        if args.fill:
-            board, zones, said = gap_check.filled_copy(args.pcb, folder)
-            judged = folder / args.pcb.name
-        if args.drc:
-            if creepage or not args.fill:   # else KiCad said it when it filled the zones
-                said = drc(judged, folder / "drc.json", creepage=creepage)
-            kicad = kicad_verdict.Verdict.of(said, creepage=creepage)
+    file, said = args.pcb, None
     if args.fill:
+        board, zones, said = gap_check.filled_copy(args.pcb, folder)
+        file = folder / args.pcb.name
         print("zones filled anew in a copy; the board file is as it was")
         pours = "filled anew in a copy"
     elif any(bc.filled(*z) for z in bc.zones_of(board)):
         print("pours measured as they were last filled and saved; after a change of rules or parts use --fill")
         pours = "as they were last filled and saved"
-    return Input(board, book, zones, inner, pours, kicad)
+    return Input(board, book, zones, inner, pours, file, said)
 
 
 def one_pair(args: argparse.Namespace, got: Input) -> int:
@@ -140,12 +132,28 @@ def one_pair(args: argparse.Namespace, got: Input) -> int:
     return 1 if failed else 0
 
 
-def draw(args: argparse.Namespace, got: Input, gaps: Sequence[gap_check.Gap]) -> None:
+def judge(args: argparse.Namespace, got: Input,
+          ruler: gap_check.Ruler) -> tuple[list[gap_check.Gap], kicad_verdict.Verdict | None]:
+    """Return the gaps that are too small and, with --drc, what KiCad says of the same board."""
+    def gaps() -> list[gap_check.Gap]:
+        return gap_check.tell_apart(gap_check.gaps_of(ruler), args.pcb, got.book, args.degree)
+
+    if not args.drc:
+        return gaps(), None
+    creepage = bool(gap_check.beyond_nets(got.book, got.board, small=True))   # what is left to KiCad
+    if got.said is not None and not creepage:   # KiCad said it when it filled the zones
+        return gaps(), kicad_verdict.Verdict.of(got.said, creepage=False)
+    with kicad_verdict.alongside(got.file, creepage=creepage) as verdict:
+        return gaps(), verdict()
+
+
+def draw(args: argparse.Namespace, got: Input, gaps: Sequence[gap_check.Gap],
+         kicad: kicad_verdict.Verdict | None) -> None:
     """Draw the board with every place, those a track or pour can mend first."""
     bad = [g for g in gaps if not g.part]
     shown = [picture.of_gap(g, "Too close") for g in bad if not g.without_tracks]
     shown += [picture.of_gap(g, "Too close, also without tracks and pours") for g in bad if g.without_tracks]
-    faults = got.kicad.errors if got.kicad else []
+    faults = kicad.errors if kicad else []
     shown += [picture.Problem(f"KiCad's DRC, {f.kind}", f.text, f.x, f.y)
               for f in faults if f.x is not None and f.y is not None]
     shown += [picture.of_gap(g, "Accepted: a part's own pads") for g in gaps if g.part]
@@ -155,7 +163,7 @@ def draw(args: argparse.Namespace, got: Input, gaps: Sequence[gap_check.Gap]) ->
 def whole_board(args: argparse.Namespace, got: Input) -> int:
     """Print the gaps that are too small and the tally; exit 1 when one is not accepted."""
     ruler = gap_check.Ruler(got.board, got.book, got.zones, args.degree)
-    gaps = gap_check.tell_apart(gap_check.gaps_of(ruler), args.pcb, got.book, args.degree)
+    gaps, kicad = judge(args, got, ruler)
     how = gap_check.method_of(got.board, args.degree)
     idle = gap_check.idle_rules(got.book, got.board)
     for note in gap_check.notes(got.book, got.board, idle):
@@ -169,12 +177,12 @@ def whole_board(args: argparse.Namespace, got: Input) -> int:
     if parts := sum(bool(g.without_tracks) for g in bad):
         print(f"{parts} of them also without tracks and pours: the parts, or drawings on copper, are too close")
     print(how.text())
-    if got.kicad:
-        got.kicad.tell()
-    failed = (["too_close"] if bad else []) + (["kicad_drc"] if got.kicad and got.kicad.failed else [])
+    if kicad:
+        kicad.tell()
+    failed = (["too_close"] if bad else []) + (["kicad_drc"] if kicad and kicad.failed else [])
     failed += notices.verdict(args.strict)
     if args.picture:   # these first, as the report stands for a finished run
-        draw(args, got, gaps)
+        draw(args, got, gaps, kicad)
     rows: list[nearest.Row] = []
     if args.distances:
         progress.say("looking for the nearest places that are far enough", stage=True)
@@ -190,9 +198,9 @@ def whole_board(args: argparse.Namespace, got: Input) -> int:
         "layers_ignored": got.inner, "rules_idle": idle, "warnings": notices.told(), "measuring": how.data(),
         "brief": args.json_brief, "filled_anew": args.fill,
         "gaps": [gap_check.data(g, args.json_brief) for g in (bad if args.json_brief else gaps)],
-        **({"drc": got.kicad.data(args.json_brief)} if got.kicad else {}),
+        **({"drc": kicad.data(args.json_brief)} if kicad else {}),
         **({"nearest": [r.data() for r in rows]} if args.distances else {})})
-    if got.kicad:
+    if kicad:
         print("verdict on both: " + ("nothing wrong found" if not failed else "FAILED, " + ", ".join(
             {"too_close": f"{len(bad)} place(s) too close", "kicad_drc": "KiCad's DRC", "warnings": "warnings"}[word]
             for word in failed)))
@@ -203,5 +211,6 @@ def whole_board(args: argparse.Namespace, got: Input) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Measure a board, or two of its nets."""
     args = options(argv)
-    got = read(args)
-    return one_pair(args, got) if args.nets else whole_board(args, got)
+    with tempfile.TemporaryDirectory() as folder:
+        got = read(args, Path(folder))
+        return one_pair(args, got) if args.nets else whole_board(args, got)

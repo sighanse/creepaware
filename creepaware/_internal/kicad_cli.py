@@ -11,6 +11,14 @@ from pathlib import Path
 
 from creepaware._internal.errors import BoardError
 
+_running: set[subprocess.Popen[str]] = set()   # the checks this program has started and waits for
+
+
+def stop() -> None:
+    """End the checks that run in other threads: nobody waits for their answer any more."""
+    for run in tuple(_running):
+        run.kill()
+
 
 def drc(board: Path, report: Path, timeout: float, *options: str) -> subprocess.CompletedProcess[str]:
     """Run the check on board, with its JSON report (mm) in report; FileNotFoundError without kicad-cli.
@@ -71,10 +79,16 @@ def _set_severities(project: Path) -> None:
 def _run(board: Path, report: Path, timeout: float, options: Sequence[str]) -> subprocess.CompletedProcess[str]:
     """Run the check, see drc()."""
     with tempfile.TemporaryDirectory() as settings:
-        try:
-            return subprocess.run(["kicad-cli", "pcb", "drc", "--format", "json", "--units", "mm", *options,
-                                   "-o", str(report), str(board.resolve())], check=False, capture_output=True,
-                                  text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                                  env={**os.environ, "KICAD_CONFIG_HOME": settings})
-        except subprocess.TimeoutExpired:
-            raise BoardError(f"kicad-cli took over {timeout:g} s on {board.name}: stopped") from None
+        command = ["kicad-cli", "pcb", "drc", "--format", "json", "--units", "mm", *options,
+                   "-o", str(report), str(board.resolve())]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                              errors="replace", env={**os.environ, "KICAD_CONFIG_HOME": settings}) as run:
+            _running.add(run)
+            try:
+                out, err = run.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                raise BoardError(f"kicad-cli took over {timeout:g} s on {board.name}: stopped") from None
+            finally:
+                run.kill()   # nothing, once it has ended; else, as after Ctrl-C, it would go on alone
+                _running.discard(run)
+        return subprocess.CompletedProcess(command, run.returncode, out, err)
