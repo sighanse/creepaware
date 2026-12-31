@@ -31,9 +31,16 @@ jobs:
       - name: Does the tag fit the version and the changelog?
         run: python3 .github/release_notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
 
+      - name: Make the zip for users, and start it once
+        run: |
+          python3 .github/release_zip.py "$GITHUB_REF_NAME" "$RUNNER_TEMP/zip"
+          unzip -q "$RUNNER_TEMP"/zip/*.zip -d "$RUNNER_TEMP/tried"
+          cd "$RUNNER_TEMP/tried/creepaware-${GITHUB_REF_NAME#v}"
+          test "$(python3 creepaware --version)" = "creepaware ${GITHUB_REF_NAME#v}"
+
       - name: Make the draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --repo "$GITHUB_REPOSITORY"
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/zip/*.zip --draft --verify-tag --repo "$GITHUB_REPOSITORY"
           --title "creepaware ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"

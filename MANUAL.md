@@ -457,7 +457,7 @@ only fixes faults or adds something.
   update.**
 
 ## Tests
-`python -m pytest creepaware/tests` runs them all. Tests that need `pcbnew` or a C compiler are skipped without it.
+The tests are in the repository, not in the zip of a release. `python -m pytest creepaware/tests` runs them all. Tests that need `pcbnew` or a C compiler are skipped without it.
 
 Some tests make boards at random. Each also runs by itself, over as many as you like; the numbers are the first and the last:
 
