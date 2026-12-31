@@ -44,6 +44,10 @@ LINE / GND on demo-signals-filled.kicad_pcb:
   creepage, along the surface: 8.70 mm, top at (86.0, 49.9); 6.4 mm asked (Mains to low voltage)
   clearance, through the air: 8.69 mm, top at (86.0, 50.0); 5 mm asked (Mains to low voltage)
 ...
+$ python creepaware check out/demo-signals-filled.kicad_pcb --drc
+...
+KiCad's DRC: 0 error(s), 0 warning(s); not listed: 0 cosmetic one(s), 0 the project excludes
+verdict on both: nothing wrong found
 ```
 
 ![The demo board before and after routing. The tracks and the ground pour keep away from the mains side.](pictures/demo-routed.svg)
@@ -65,6 +69,8 @@ For your own board, first write its creepage rules: [Rules for your own board](M
 | `report COMMAND ...` | Runs one of these commands and writes what a fault report needs, without the board |
 
 - `COMMAND --help` lists all options.
+- **Together with your Gerbers:** a KiCad jobset can run `check` too, and gives no files if it fails:
+  [In a KiCad jobset](MANUAL.md#in-a-kicad-jobset).
 - `route`, `pour` and `check` can also write the result for other programs (`--json FILE`); `route` and `check` can draw
   every problem (`--picture FILE.svg`).
 - `check --distances FILE.md` writes a record for a product's papers: how near the net classes come, also where that is far enough.
