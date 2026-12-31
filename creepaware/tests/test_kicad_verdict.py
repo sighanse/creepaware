@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from creepaware import api
 from creepaware._internal import board_files, check_board, demo_board, final_checks, gap_check, kicad_cli, notices
-from creepaware._internal.kicad_verdict import MOST_SHOWN, Verdict
+from creepaware._internal.errors import BoardError
+from creepaware._internal.kicad_verdict import MOST_SHOWN, Verdict, alongside
 from creepaware._internal.route_signals import main as route
 
 needs_kicad = pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="needs kicad-cli")
@@ -149,3 +153,41 @@ def test_without_an_answer_there_is_no_pass(routed: Path, monkeypatch: pytest.Mo
     with pytest.raises(SystemExit) as stop:
         check(routed)
     assert stop.value.code == 2
+    with pytest.raises(BoardError):
+        api.check_board(routed)
+
+
+@needs_kicad
+def test_the_same_verdict_from_python(routed: Path) -> None:
+    """api.check_board() says what the command does, on a sound board and on one with a net open."""
+    got = api.check_board(routed)
+    assert (got.ok, got.kicad.faults) == (True, [])
+    assert {gap.part for gap in got.gaps} == {"C1"}   # accepted, no fault
+    change(routed, "gone")
+    got = api.check_board(routed)
+    assert not got.ok
+    assert [f.kind for f in got.kicad.errors] == ["unconnected_items"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a shell script stands in for kicad-cli")
+def test_kicad_stops_with_the_measuring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fault or Ctrl-C while the distances are measured doesn't wait for KiCad, which may take minutes."""
+    fake = tmp_path / "bin" / "kicad-cli"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\nexec sleep 60\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake.parent), prepend=":")
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text("", encoding="utf-8")
+
+    def stopped_after(seconds: float) -> None:
+        with alongside(pcb, creepage=False):
+            time.sleep(seconds)
+            raise KeyboardInterrupt
+
+    start = time.monotonic()
+    for seconds in (0, 1):   # before KiCad has started, and while it runs
+        with pytest.raises(KeyboardInterrupt):
+            stopped_after(seconds)
+    assert time.monotonic() - start < 20
+    assert not kicad_cli._running

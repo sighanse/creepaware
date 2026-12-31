@@ -10,12 +10,16 @@ from __future__ import annotations
 
 import argparse
 import collections
-from collections.abc import Sequence
+import tempfile
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-from creepaware._internal import notices
-from creepaware._internal.final_checks import CAP, CAP_OPEN, COSMETIC, ignored, place, uncounted
+from creepaware._internal import kicad_cli, notices
+from creepaware._internal.final_checks import CAP, CAP_OPEN, COSMETIC, drc, ignored, place, uncounted
 
 LIBRARY = frozenset({"lib_footprint_issues", "lib_footprint_mismatch"})   # run without the user's libraries: no news
 OPEN = "unconnected_items"
@@ -113,6 +117,24 @@ class Verdict:
         return {"errors": len(self.errors), "warnings": len(self.faults) - len(self.errors),
                 "cosmetic": self.cosmetic, "excluded": self.excluded, "not_all_counted": self.lost,
                 "ignored": self.off, "faults": [f.data() for f in listed]}
+
+
+@contextmanager
+def alongside(pcb: Path, *, creepage: bool) -> Iterator[Callable[[], Verdict]]:
+    """Run KiCad's DRC on a board file while the caller measures; yield what waits for its verdict.
+
+    KiCad works in a process of its own, so on two processors both take as long as the slower one. If the caller stops,
+    KiCad is stopped too. creepage: as for final_checks.drc().
+    """
+    with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(1) as pool:
+        run = pool.submit(drc, pcb, Path(folder) / "drc.json", creepage=creepage)
+        try:
+            yield lambda: Verdict.of(run.result(), creepage=creepage)
+        except BaseException:
+            while not run.done():   # it may not have started KiCad yet
+                kicad_cli.stop()
+                wait([run], timeout=0.2)
+            raise
 
 
 def add_option(ap: argparse.ArgumentParser) -> None:

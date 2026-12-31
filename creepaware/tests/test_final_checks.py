@@ -103,20 +103,21 @@ def test_an_unconnected_item_is_named_by_its_pad() -> None:
     assert final_checks.place({"items": [zone, zone]}) == {"at": zone["description"], "x_mm": 1, "y_mm": 2}
 
 
+@pytest.mark.skipif(os.name != "posix", reason="a shell script stands in for kicad-cli")
 @pytest.mark.parametrize("before", [None, b"as the user left it"])
 def test_kicads_view_settings_are_left_as_they_were(before: bytes | None, tmp_path: Path,
                                                     monkeypatch: pytest.MonkeyPatch) -> None:
-    """KiCad writes them beside the board, also when it fails."""
+    """KiCad writes them beside the board, also when it takes too long and is stopped."""
     board = tmp_path / "x.kicad_pcb"
     view = board.with_suffix(".kicad_prl")
     if before is not None:
         view.write_bytes(before)
 
-    def run(*_args: object, **_more: object) -> None:
-        view.write_text("{}", encoding="utf-8")
-        raise subprocess.TimeoutExpired("kicad-cli", 1)
-
-    monkeypatch.setattr(subprocess, "run", run)
+    fake = tmp_path / "bin" / "kicad-cli"
+    fake.parent.mkdir()
+    fake.write_text(f"#!/bin/sh\necho {{}} > '{view}'\nexec sleep 60\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake.parent), prepend=":")
     with pytest.raises(BoardError, match="took over"):
         kicad_cli.drc(board, tmp_path / "r.json", 1)
     assert (view.read_bytes() if view.exists() else None) == before
@@ -133,15 +134,14 @@ def test_kicad_is_spared_the_creepage_check(tmp_path: Path, monkeypatch: pytest.
     text = json.dumps({"board": {"design_settings": {"rule_severities": severities}}, "net_settings": {}})
     project.write_text(text, encoding="utf-8")
 
-    def run(command: list[str], **_more: object) -> subprocess.CompletedProcess[str]:
-        copy = Path(command[-1])
+    def run(copy: Path, *_more: object) -> subprocess.CompletedProcess[str]:
         assert copy.parent != tmp_path
         said = json.loads(copy.with_suffix(".kicad_pro").read_text(encoding="utf-8"))
         assert said["board"]["design_settings"]["rule_severities"] == {
             "clearance": "warning", "creepage": "ignore", "unconnected_items": "error"}
         copy.write_text("filled", encoding="utf-8")
-        return subprocess.CompletedProcess(command, 0, "", "")
-    monkeypatch.setattr(subprocess, "run", run)
+        return subprocess.CompletedProcess([], 0, "", "")
+    monkeypatch.setattr(kicad_cli, "_run", run)
     kicad_cli.quick(board, tmp_path / "r.json", 9)
     assert board.read_text(encoding="utf-8") == "old"
     kicad_cli.quick(board, tmp_path / "r.json", 9, "--save-board")

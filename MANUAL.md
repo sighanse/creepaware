@@ -364,6 +364,7 @@ from pathlib import Path
 from creepaware import api
 
 close = [g for g in api.distances(Path("my-board.kicad_pcb")) if not g.part]   # a filled board; [] is a pass
+both = api.check_board(Path("my-board.kicad_pcb"))   # with KiCad's DRC, as check --drc: both.ok, both.gaps, both.kicad
 ```
 
 ## Limits
