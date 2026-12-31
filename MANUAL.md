@@ -280,7 +280,17 @@ or net class named with `--full-width`, on a `--poured` net, or on one whose own
 | Clearance, through the air: over slots, and round the edge or through openings to the other side | 1 mm |
 | Clearance between two pours | 0.01 mm |
 
-KiCad's DRC judges the rest, so run it on the same board.
+KiCad's DRC judges the rest: add `--drc`, or run it yourself on the same board.
+
+**One verdict on both:** `check BOARD --drc` also runs KiCad's DRC on the very board that is measured, with `--fill` on the
+filled copy. It ends with 0 only when both find nothing wrong. That takes minutes on a big board. Any of these fails it:
+- an error in KiCad's list, whether it is new or not
+- a missing connection, whatever severity the project gives it
+- a type of fault that KiCad may have stopped counting, which it does at some 199 of a kind
+
+KiCad's warnings are listed and fail the run only with `--strict`; so does a type of fault the project ignores, if a new project
+doesn't ignore it. Faults you excluded in KiCad and warnings on looks, such as silkscreen, are only counted. Footprints aren't
+compared with their libraries, nor the board with its schematic. The creepage is measured here, as in [`route`](#routing).
 
 **Fill the pours first.** `check` takes a pour as it was last filled and saved, and can't tell when a fill is older than the
 board. Fill the board in KiCad (key B) and save it, or use `--fill`: it fills a temporary copy and measures that. Your board
@@ -315,14 +325,14 @@ moving or changing a part helps there.
 **Exit codes:** `route` ends with 0 only when every net is complete and nothing new is too close, else with 1. Places that were
 too close before routing are listed as `NOT NEW`; run `check` for a verdict on the whole board. `pour` ends with 0 only when
 every pad of the net is joined and nothing new is wrong, with 1 when something is, and with 2 when the board can't be judged.
-`check` ends with 0 when nothing is too close, 1 when something is, and 2 when the board can't be judged. A run stopped with
-Ctrl-C ends with 130. [What a version may change](#what-a-version-may-change) has the full list.
+`check` ends with 0 when nothing is too close, 1 when something is or KiCad's DRC finds a fault (`--drc`), and 2 when the board
+can't be judged. A run stopped with Ctrl-C ends with 130. [What a version may change](#what-a-version-may-change) has the full list.
 
 **`--json FILE`** writes the result for other programs, with a line per field, net and gap:
 
 | Field | Meaning |
 |---|---|
-| `ok`, `failed` | The verdict, and why not: `open_nets`, `exact_check`, `kicad_drc`, `not_joined`, `safety_distances` (`route`; `pour` the last three); `too_close` (`check`); `warnings` (all three, with `--strict`); `stopped` (all) |
+| `ok`, `failed` | The verdict, and why not: `open_nets`, `exact_check`, `kicad_drc`, `not_joined`, `safety_distances` (`route`; `pour` the last three); `too_close` (`check`, with `--drc` also `kicad_drc`); `warnings` (all three, with `--strict`); `stopped` (all) |
 | `stopped` | Only when the run ended without a verdict: why, such as a board that can't be judged, a wrong option or Ctrl-C. A run that is killed, or can't write the file, leaves none |
 | `warnings` | Every warning of the run, as text |
 | `input_id` | Fingerprint of the board with its `.kicad_pro` and `.kicad_dru`. If it differs, the report is about another version |
@@ -331,13 +341,14 @@ Ctrl-C ends with 130. [What a version may change](#what-a-version-may-change) ha
 | `left_to_pour` | `route`: the nets not routed because a pour or their own zones carry them. `not_joined_by_pour` under `distances`: per net, the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
 | `only_pair` | `check BOARD NET NET`: the two nets. `creepage` and `clearance` then hold what is asked (`needed_mm`, the most if it differs with the kind of copper: `needed_differs`), how far was looked (`searched_mm`) and the `nearest` place, or `null` |
 | `nearest` | `check --distances`: per two net classes and distance asked, the nearest place, or `more_than_mm`. Own pads that a part's rule accepts are only under `gaps` |
+| `drc` | `check --drc`: how many `errors` (missing connections among them), `warnings`, `cosmetic` and `excluded` ones; the types under `not_all_counted` and `ignored`; and per error or warning under `faults` its `type`, `severity`, `text`, `x_mm`, `y_mm` |
 | `net_classes`, `pairs` | `rules`: the nets of each class; what is asked between two nets, and by which rule |
 | `zones`, `stitching_vias`, `spokes_turned` | `pour`: what was drawn, and per pad (`U1.3`) the new angle of its spokes in degrees. `not_joined`: the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
 | `nets` | `route`: per net, complete or not, and `why`: `cause`, `spots` with `room_mm`, `needed_mm`, `missing_mm` and `rules`, `nets_in_way`, `advice`, `text` |
 
 `--json-brief` leaves out what is well. For `route` that is complete nets, whole planes and the `text` of the reasons, which
-only repeats their fields; for `check` it is accepted gaps and the `path` of each gap. The report then says `"brief": true`,
-and `complete` and `routed`, or `accepted`, still count what was left out.
+only repeats their fields; for `check` it is accepted gaps, the `path` of each gap and KiCad's warnings. The report then says
+`"brief": true`, and `complete` and `routed`, or `accepted`, still count what was left out.
 
 **`--picture FILE.svg`** draws the board with a number at every problem. The first 24 also get a close-up with the two nets
 in colour, the measured way between them as a black line, the distance asked as a circle, and the text of the screen; the
@@ -431,7 +442,7 @@ only fixes faults or adds something.
 | Part | Kept within a middle number |
 |---|---|
 | Commands and options | Their names and what they do. New ones may come |
-| Exit codes | `route`: 0 every net complete and nothing new too close, else 1. `check`: 0 nothing too close, 1 something is, 2 the board can't be judged. `pour`: 0 every pad joined and nothing new wrong, 1 something is, 2 the board can't be judged. All three: 1 on a warning too with `--strict`. A fault of the tool itself, or a file that can't be written: 2. Stopped with Ctrl-C: 130. `rules`, `demo`: 0 done. `report`: 0 the report is written. With `route --no-drc` the last checks are left out, so 0 says less. A wrong option: mostly 2, for some of `route` 1 |
+| Exit codes | `route`: 0 every net complete and nothing new too close, else 1. `check`: 0 nothing too close, 1 something is, or with `--drc` KiCad's DRC finds a fault, 2 the board can't be judged. `pour`: 0 every pad joined and nothing new wrong, 1 something is, 2 the board can't be judged. All three: 1 on a warning too with `--strict`. A fault of the tool itself, or a file that can't be written: 2. Stopped with Ctrl-C: 130. `rules`, `demo`: 0 done. `report`: 0 the report is written. With `route --no-drc` the last checks are left out, so 0 says less. A wrong option: mostly 2, for some of `route` 1 |
 | `--json` | Field names and meaning. New fields may come, so skip those you don't know. `format` goes up when a field changes its meaning or goes |
 | `creepaware.toml` | Its tables and keys |
 | `creepaware.api` in Python | The names in its `__all__` and the members its docstring lists: names, meaning, order of the parameters. New parameters come last, with a default |

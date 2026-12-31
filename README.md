@@ -58,6 +58,7 @@ For your own board, first write its creepage rules: [Rules for your own board](M
 | `route BOARD` | Routes the signals into a copy, then runs KiCad's DRC on it and measures the distances with the pours filled |
 | `pour BOARD` | Draws a ground pour that keeps the creepage distances, in a copy, with vias between its two sides, and checks it the same way |
 | `check BOARD` | Measures the distances on any filled board; `--fill` fills the pours in a copy first |
+| `check BOARD --drc` | Runs KiCad's DRC on the board as well and gives one verdict on both |
 | `check BOARD NET NET` | Shows how near two nets come, and where |
 | `demo` | Writes the demo board |
 | `report COMMAND ...` | Runs one of these commands and writes what a fault report needs, without the board |
@@ -77,7 +78,7 @@ For your own board, first write its creepage rules: [Rules for your own board](M
   `--no-creepage-rules`.
 - **Component bodies, screws, washers and dirt aren't seen.** A screw in a hole or slot bridges it.
 - **`check` measures only the distances between nets:** creepage, and clearance of 1 mm or more (between two pours also
-  less). Run KiCad's DRC on the same board for everything else; `route` does that itself.
+  less). KiCad's DRC judges everything else: add `--drc` to run it on the same board. `route` does that itself.
 - **A pour is measured as it was last filled.** Fill the board (key B in KiCad) and save it before `check`, or use `--fill`.
 - **Slots count as at pollution degree 2,** for indoors. For dusty or damp places add `--pollution-degree 3`.
 

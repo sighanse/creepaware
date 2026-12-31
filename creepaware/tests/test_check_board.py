@@ -88,7 +88,8 @@ def test_two_nets_only(demo: Path, tmp_path: Path, capsys: pytest.CaptureFixture
 
 
 @pytest.mark.parametrize("more", [["LINE"], ["LINE", "LINE"], ["LINE", "GDN"], ["A", "B", "C"],
-                                  ["LINE", "GND", "--picture", "p.svg"], ["LINE", "GND", "--distances", "d.md"],
+                                  ["LINE", "GND", "--picture", "p.svg"], ["LINE", "GND", "--drc"],
+                                  ["LINE", "GND", "--distances", "d.md"],
                                   ["--json-brief"]])
 def test_a_wrong_question_is_no_pass(more: list[str], demo: Path) -> None:
     """Exit 2 for one net, the same net twice, a slip in a name, and options that don't go together."""

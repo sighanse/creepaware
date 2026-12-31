@@ -39,7 +39,8 @@ def drc(pcb: Path, report: Path, *, creepage: bool = True) -> dict[str, Any]:
     try:
         run = (kicad_cli.drc if creepage else kicad_cli.quick)(pcb, report, DRC_TIMEOUT, "--severity-all")
     except FileNotFoundError:
-        raise BoardError("kicad-cli not found: install KiCad 10 or run with --no-drc") from None
+        raise BoardError("kicad-cli not found: it comes with KiCad 10. `route --no-drc` and `check` without --drc "
+                         "do without it") from None
     if run.returncode != 0 or not report.exists():
         raise BoardError(f"kicad-cli DRC failed for {pcb}: {run.stderr.strip()[:300]}")
     try:

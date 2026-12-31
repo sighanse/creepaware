@@ -8,6 +8,7 @@ that is too close.
 
 ## [Unreleased]
 ### Added
+- `check --drc` runs KiCad's DRC on the board as well and gives one verdict on both: 0 only when neither finds anything wrong.
 - `check`, `route` and `pour` list every place that is too close, where they listed one for each piece of copper: mending it only
   showed the next one. More places are listed than before on the same board.
 - The way between the two nets is drawn in every close-up of `--picture`, and is in the `--json` report (`path`).
