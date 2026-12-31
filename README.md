@@ -18,7 +18,8 @@ your board's own rules.
   Where there is no `python` command, as on Ubuntu and Debian, write `python3` instead, here and below.
 - Optional: a C compiler, which makes the router faster.
 
-There is nothing to install: download or clone this repository, and run the commands in its folder.
+There is nothing to install: download the zip of the [latest release](https://github.com/sighanse/creepaware/releases/latest),
+unpack it, and run the commands in its folder. A clone of this repository works too.
 
 ## Try it
 `demo` writes a small invented board with a mains side, to try the other commands on:
