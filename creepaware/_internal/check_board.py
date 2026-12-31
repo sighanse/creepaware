@@ -66,7 +66,7 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--fill", action="store_true", help="fill the copper zones anew before measuring, in a copy "
                     "(kicad-cli); without it they are taken as they were last filled and saved")
     notices.add_option(ap)
-    json_report.add_options(ap, "accepted gaps")
+    json_report.add_options(ap, "accepted gaps and the way between two nets")
     distance_table.add_option(ap)
     board_settings.add_degree(ap, own.degree)
     picture.add_option(ap)
@@ -121,7 +121,8 @@ def one_pair(args: argparse.Namespace, got: Input) -> int:
     json_report.write(args.json, "gap_check", args.pcb, failed, {
         "only_pair": [a, b], **{way.kind: way.data() for way in ways}, "too_close": len(close),
         "layers_ignored": got.inner, "warnings": notices.told(), "measuring": how.data(), "filled_anew": args.fill,
-        "gaps": [gap_check.data(g) for way in ways for g in (*way.close, *(() if args.json_brief else way.accepted))]})
+        "gaps": [gap_check.data(g, args.json_brief) for way in ways
+                 for g in (*way.close, *(() if args.json_brief else way.accepted))]})
     return 1 if failed else 0
 
 
@@ -168,7 +169,7 @@ def whole_board(args: argparse.Namespace, got: Input) -> int:
         "too_close": len(bad), "accepted": len(gaps) - len(bad),
         "layers_ignored": got.inner, "rules_idle": idle, "warnings": notices.told(), "measuring": how.data(),
         "brief": args.json_brief, "filled_anew": args.fill,
-        "gaps": [gap_check.data(g) for g in (bad if args.json_brief else gaps)],
+        "gaps": [gap_check.data(g, args.json_brief) for g in (bad if args.json_brief else gaps)],
         **({"nearest": [r.data() for r in rows]} if args.distances else {})})
     return 1 if failed else 0
 

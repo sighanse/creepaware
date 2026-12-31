@@ -82,7 +82,8 @@ def test_a_pour_too_near_the_mains_is_found(tmp_path: Path, monkeypatch: pytest.
     assert {g["accepted_part"] for g in result["gaps"]} == {None, "C1"}
     check_board.main([str(out), "--json", str(tmp_path / "gaps.json"), "--json-brief"])
     brief = json.loads((tmp_path / "gaps.json").read_text(encoding="utf-8"))
-    assert brief["gaps"] == close
+    assert all(g.pop("path") for g in close)
+    assert brief["gaps"] == close, "the same, but for the way"
     assert brief["accepted"] == result["accepted"] > 0
     kicad = drc(out, tmp_path)
     assert len(kicad) == len(found)

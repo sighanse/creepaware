@@ -7,8 +7,9 @@ between the real shapes (pads, tracks, filled zones, drawings on copper; a text 
 for every net pair the creepage rules of the board's .kicad_dru ask anything for. The straight line is never longer
 than the way along the surface, so only where it is too short and a slot, a hole without plating or a notch in the edge
 lies near is the way round measured (surface.py). Copper on opposite layers is checked for the way over the board's
-edge and through slots and unplated holes. Of several places too close round the same edge, the nearest is listed. The
-pads of a part with a creepage rule of its own (RuleBook.own_pad_creepage) are listed as accepted, not hidden.
+edge and through slots and unplated holes. Every place too close is listed, with the way between the two nets
+(close_places.py). The pads of a part with a creepage rule of its own (RuleBook.own_pad_creepage) are listed as
+accepted, not hidden.
 
 Clearance, through the air: air_gaps.py, for every net pair the clearance rules or net classes ask 1 mm or more for,
 and between filled zones whatever they ask: KiCad's DRC misses those that lie side by side.
@@ -36,6 +37,7 @@ from typing import Any
 
 from creepaware._internal import (
     air_gaps,
+    close_places,
     drawings,
     kicad_cli,
     notices,
@@ -73,6 +75,7 @@ class Gap:
     rule: str = ""    # the rule (or net class) that asks the distance
     kind: str = CREEPAGE
     without_tracks: bool | None = None   # as close without tracks, vias and pours; None: not looked into
+    path: tuple[tuple[float, float, str], ...] = ()   # the way from net to other: x, y and side; (): they touch
 
 
 @dataclass(frozen=True)
@@ -322,23 +325,6 @@ def asks(book: kr.RuleBook) -> bool:
     return any(rule.mins.get("creepage", 0.0) >= TINY for rule in book.rules)
 
 
-def measured(ground: surface.Surface, one: Any, places: Iterable[Any], need: float,
-             through: bool) -> Iterator[tuple[float, float, Any]]:
-    """Yield each place closer than need to shape one: the gap, how much more it may be (mm), and where it is.
-
-    through: the places are on the other side, and the way goes over a wall.
-    """
-    import pcbnew
-    for place in places:
-        if not through and ground.open_round(place, need):
-            gap, at = bc.distance(one, place, need)
-            yield gap, bc.SLACK, at
-        elif found := ground.way(bc.meet(place, one, need), place, need - bc.ROUND, through=through):
-            middle = place.BBox().Centre()
-            x, y = found[1] or (middle.x, middle.y)
-            yield found[0], bc.ROUND, pcbnew.VECTOR2I(round(x), round(y))
-
-
 class Ruler:
     """Measures the distances of one board. What is slow to make, its copper by net and its walls, is made once."""
 
@@ -405,14 +391,13 @@ class Ruler:
         """
         import pcbnew
         one, spot, near, far = place
-        through = near != far
         parts = [(ref, mine[a][near], mine[b][far]) for ref, mine in self._pads.items() if a in mine and b in mine]
         for x, y, ref in bc.split(one, spot, parts):
             places = bc.spots(bc.meet(x, y, below - bc.ROUND)) if parts else [y]
-            for gap, slack, at in measured(self.ground, x, places, below, through):
-                fine = ref and need > gap >= self.own[ref] - slack
-                yield Gap(a, b, side_name(near, far), need, gap, pcbnew.ToMM(at.x), pcbnew.ToMM(at.y),
-                          ref if fine else "", self._rule(a, b, need))
+            for p in close_places.measured(self.ground, x, places, below, need, _sides(near, far)):
+                fine = ref and need > p.gap >= self.own[ref] - p.slack
+                yield Gap(a, b, side_name(near, far), need, p.gap, pcbnew.ToMM(p.at.x), pcbnew.ToMM(p.at.y),
+                          ref if fine else "", self._rule(a, b, need), path=on_page(p.path))
 
     def own_gaps(self, reach: float = 1.0) -> Iterator[Gap]:
         """Yield where pads of one part come closer than the part's own, stricter rule asks, times reach."""
@@ -425,9 +410,9 @@ class Ruler:
                 if near != far:
                     one, two = bc.common(self.band(below), one), bc.common(self.band(below), two)
                 places = bc.spots(bc.meet(one, two, below - bc.ROUND))
-                for gap, _slack, at in measured(self.ground, one, places, below, near != far):
-                    yield Gap(a, b, side_name(near, far), need, gap, pcbnew.ToMM(at.x), pcbnew.ToMM(at.y),
-                              rule=f"own pads of {ref}")
+                for p in close_places.measured(self.ground, one, places, below, need, _sides(near, far)):
+                    yield Gap(a, b, side_name(near, far), need, p.gap, pcbnew.ToMM(p.at.x), pcbnew.ToMM(p.at.y),
+                              rule=f"own pads of {ref}", path=on_page(p.path))
 
     def through_air(self, least: float = LEAST, reach: Callable[[float], float] = float,
                     only: air_gaps.Only | None = None) -> list[Gap]:
@@ -441,11 +426,21 @@ def side_name(near: int | None, far: int | None) -> str:
     return "round the edge" if near != far or near is None else "top" if near == pcbnew.F_Cu else "bottom"
 
 
+def _sides(near: int, far: int) -> tuple[int, int]:
+    """Return two layers as the sides of a way."""
+    return air_gaps.side(near), air_gaps.side(far)
+
+
+def on_page(path: close_places.Path) -> tuple[tuple[float, float, str], ...]:
+    """Return a way in KiCad's page coordinates (mm), its sides by name."""
+    return tuple((x / 1e6, y / 1e6, "bottom" if side else "top") for x, y, side in path)
+
+
 def air_gap(p: air_gaps.Place) -> Gap:
     """Return a place too close through the air as a gap."""
     import pcbnew
     return Gap(p.net, p.other, side_name(p.layer, p.layer), p.need, p.gap, pcbnew.ToMM(p.x), pcbnew.ToMM(p.y),
-               rule=p.rule, kind=CLEARANCE)
+               rule=p.rule, kind=CLEARANCE, path=on_page(p.path))
 
 
 def check(board: Any, book: kr.RuleBook, zones: bc.Zones | None = None, degree: int = surface.DEGREE) -> list[Gap]:
@@ -543,10 +538,10 @@ def line(g: Gap) -> str:
             + (", also without tracks and pours" if g.without_tracks else ""))
 
 
-def data(g: Gap) -> dict[str, object]:
-    """Return a gap for the JSON report."""
+def data(g: Gap, brief: bool = False) -> dict[str, object]:
+    """Return a gap for the JSON report; brief: without the way between the nets."""
     known = {} if g.without_tracks is None else {"without_tracks": g.without_tracks}
     return {"net": g.net, "other": g.other, "where": g.layer, "kind": g.kind, "needed_mm": g.need,
             "gap_mm": round(g.gap, 3),
             "x_mm": round(g.x, 3), "y_mm": round(g.y, 3), "accepted_part": g.part or None, "rule": g.rule or None,
-            **known}
+            **known, **({} if brief else {"path": [[round(x, 3), round(y, 3), side] for x, y, side in g.path]})}

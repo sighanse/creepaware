@@ -307,7 +307,8 @@ def test_a_slot_makes_the_way_longer(monkeypatch: pytest.MonkeyPatch) -> None:
         return found(monkeypatch, board)
     assert with_slot(2, 3) == []
     round_it = 2 * (math.hypot(2.5, 1.0) - 0.5) + 2   # track ends are round, 0.5 mm; the slot 1 mm beyond them
-    [(layer, gap)] = with_slot(2, 1)
+    (layer, gap), other = with_slot(2, 1)   # round either end
+    assert other == (layer, pytest.approx(gap, abs=0.01))
     assert layer == "top"
     assert round_it - 0.07 < gap <= round_it   # a sharp corner counts as round, like a cutter leaves it
     assert with_slot(1.0, 3) == []   # drawn at just the least width that counts, as most slots are
@@ -416,7 +417,7 @@ def test_copper_all_round_a_net_is_measured_to_its_inner_edge(x: float, ring: st
         side.SetLayer(pcbnew.F_Cu)
         side.SetNet(board.FindNet(ring))
         board.Add(side)
-    assert measured(board) == [("top", pytest.approx(3.0, abs=0.03))]
+    assert measured(board) == [("top", pytest.approx(3.0, abs=0.03))] * 4, "each side of the ring is a place"
 
 
 def test_shortcuts_find_the_same_pieces_as_growing_the_whole_net() -> None:

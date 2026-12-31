@@ -4,8 +4,8 @@
   python creepaware check BOARD --picture out/problems.svg      # any browser opens it
 
 Both sides are drawn as KiCad shows them, the bottom seen through the board, so places can be compared. In a close-up
-the two nets concerned are red and blue and the dashed circle is as large as the distance asked for. The text is that
-of the screen. The same board and problems give the same file.
+the two nets concerned are red and blue, the black line is the measured way between them and the dashed circle is as
+large as the distance asked for. The text is that of the screen. The same board and problems give the same file.
 """
 from __future__ import annotations
 
@@ -43,6 +43,7 @@ class Problem:
     layer: int | None = None
     need: float = 0.0             # mm, the circle's radius; 0: only the place is marked
     nets: tuple[str, ...] = ()    # at most two are coloured
+    ways: tuple[tuple[tuple[float, float], ...], ...] = ()   # lines to draw between them
 
 
 def add_option(ap: argparse.ArgumentParser) -> None:
@@ -54,7 +55,8 @@ def add_option(ap: argparse.ArgumentParser) -> None:
 def of_gap(gap: gap_check.Gap, title: str) -> Problem:
     """Return a place too close as a problem."""
     layer = SIDES.index(gap.layer) if gap.layer in SIDES else None
-    return Problem(title, gap_check.line(gap), gap.x, gap.y, layer, gap.need, (gap.net, gap.other))
+    way = tuple((x, y) for x, y, _side in gap.path)
+    return Problem(title, gap_check.line(gap), gap.x, gap.y, layer, gap.need, (gap.net, gap.other), (way,) * bool(way))
 
 
 def _clean(text: str) -> str:
@@ -144,7 +146,8 @@ def merged(problems: Sequence[Problem]) -> list[Problem]:
         for k, q in enumerate(out):
             if (p.title, p.nets) == (q.title, q.nets) and math.dist((p.x, p.y), (q.x, q.y)) <= SAME:
                 out[k] = replace(q, text=q.text if p.text == q.text else f"{q.text}\n{p.text}",
-                                 layer=q.layer if p.layer == q.layer else None, need=max(p.need, q.need))
+                                 layer=q.layer if p.layer == q.layer else None, need=max(p.need, q.need),
+                                 ways=q.ways + p.ways)
                 break
         else:
             out.append(p)
@@ -172,6 +175,13 @@ def _labels(problems: Sequence[Problem], mm: float) -> str:
     return "".join(out)
 
 
+def _way(way: Sequence[tuple[float, float]], mm: float) -> str:
+    """Return the way between two pieces of copper as a line that shows on any colour; mm: the size of a pixel."""
+    points = " ".join(f"{x:.3f},{y:.3f}" for x, y in way)
+    return "".join(f'<polyline points="{points}" fill="none" stroke="{colour}" stroke-width="{wide * mm:.4f}" '
+                   'stroke-linecap="round" stroke-linejoin="round"/>' for colour, wide in (("#fff", 6), ("#000", 2.5)))
+
+
 def _close_up(sheet: _Sheet, problem: Problem, number: int, x: float, y: float) -> str:
     """Return a problem's close-up with its title and text, its top left corner at x, y (pixels)."""
     high = min(max(6 * problem.need, SMALL), LARGE)
@@ -180,6 +190,7 @@ def _close_up(sheet: _Sheet, problem: Problem, number: int, x: float, y: float) 
     circle = (f'<circle cx="{problem.x:.3f}" cy="{problem.y:.3f}" r="{problem.need or 8 * mm:.3f}" fill="none" '
               f'stroke="#000" stroke-width="{1.5 * mm:.4f}" stroke-dasharray="{6 * mm:.4f} {4 * mm:.4f}"/>'
               f'<circle cx="{problem.x:.3f}" cy="{problem.y:.3f}" r="{2 * mm:.4f}"/>')
+    marks = "".join(_way(way, mm) for way in problem.ways) + circle
     view = problem.x - wide / 2, problem.y - high / 2, wide, high
     side = "both sides" if problem.layer is None else f"{SIDES[problem.layer]} side in front"
     bar = next(v for v in (20, 10, 5, 2, 1, 0.5) if v < wide / 4)
@@ -190,7 +201,7 @@ def _close_up(sheet: _Sheet, problem: Problem, number: int, x: float, y: float) 
                    + _write(at + 17, y + 35, net[:30]))
         at += 32 + 7.5 * len(net[:30])
     out += [_write(x + PANEL, y + 35, side, 13, ' text-anchor="end"'),
-            sheet.window((x, y + 42, PANEL, ROOM), view, problem.layer, problem.nets, circle),
+            sheet.window((x, y + 42, PANEL, ROOM), view, problem.layer, problem.nets, marks),
             f'<path d="M{x + 12:g},{y + 30 + ROOM:g}h{bar / mm:g}" stroke="#000" stroke-width="3"/>',
             _write(x + 18 + bar / mm, y + 34 + ROOM, f"{bar:g} mm")]
     out += [_write(x, y + 42 + ROOM + LINE * (k + 1), line) for k, line in enumerate(_lines(problem.text))]

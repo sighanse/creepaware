@@ -7,6 +7,15 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+### Added
+- `check`, `route` and `pour` list every place that is too close, where they listed one for each piece of copper: mending it only
+  showed the next one. More places are listed than before on the same board.
+- The way between the two nets is drawn in every close-up of `--picture`, and is in the `--json` report (`path`).
+
+### Fixed
+- `route` could miss that a new track is too close, when the same two pieces of copper were closer still somewhere else before
+  routing: only that old place was listed. `check` failed such a board all the same.
+
 ### Changed
 - `pour` turns every pad's thermal spokes to the angle that gives it the most, not only those of pads KiCad finds joined too
   weakly, and no longer takes the first angle KiCad accepts. It takes longer where pads lack spokes: KiCad fills the board up

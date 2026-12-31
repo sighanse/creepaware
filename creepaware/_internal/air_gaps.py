@@ -22,8 +22,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from creepaware._internal import board_copper as bc
+from creepaware._internal import close_places, surface
 from creepaware._internal import kicad_rules as kr
-from creepaware._internal import surface
 
 SAME = 0.05   # mm, two places of the same nets this near are one, met under two kinds of copper
 Name = tuple[str, str]                # net as board_copper names it, and the part's reference where a rule names one
@@ -46,6 +46,7 @@ class Place:
     x: float
     y: float
     rule: str
+    path: close_places.Path = ()
 
 
 def _copper(pieces: Pieces, area: Any,
@@ -114,6 +115,12 @@ def _keep(out: Places, new: Place) -> None:
     found.append(new)
 
 
+def side(layer: int) -> int:
+    """Return a layer as the side of a way: 0 top, 1 bottom."""
+    import pcbnew
+    return int(layer != pcbnew.F_Cu)
+
+
 class Air:
     """The copper of one board, to measure between it through the air."""
 
@@ -150,8 +157,8 @@ class Air:
             for layer, (need, rule) in zip((pcbnew.F_Cu, pcbnew.B_Cu), gaps, strict=True):
                 if 2 * bc.ROUND <= need < below:
                     for spot in close(a, b, layer, need - bc.ROUND):
-                        gap, at = bc.distance(copper[a][layer], spot, need)
-                        _keep(out, Place(a[0][0], b[0][0], layer, need, gap, at.x, at.y, rule))
+                        for p, _pieces in close_places.apart(copper[a][layer], spot, need, need, side(layer)):
+                            _keep(out, Place(a[0][0], b[0][0], layer, need, p.gap, p.at.x, p.at.y, rule, p.path))
         return [place for found in out.values() for place in found]
 
     def find(self, ground: surface.Surface, least: float, reach: Callable[[float], float] = float,
@@ -175,22 +182,21 @@ class Air:
             """Return copper near a wall: the rest can't matter for a way to the other side."""
             return bc.common(band, copper[key][layer])
 
-        def tell(a: Key, b: Key, layer: int | None, asked: Asked, gap: float, x: float, y: float) -> None:
+        def tell(a: Key, b: Key, layer: int | None, asked: Asked, p: close_places.Found) -> None:
             """Keep one place."""
-            _keep(out, Place(a[0][0], b[0][0], layer, asked[0], gap, x, y, asked[1]))
+            _keep(out, Place(a[0][0], b[0][0], layer, asked[0], p.gap, p.at.x, p.at.y, asked[1], p.path))
 
         for a, b, gaps in todo:
             for layer, asked in zip(layers, gaps, strict=True):
                 if asked[0] >= least:
                     below = reach(asked[0])
                     for spot in close(a, b, layer, below - bc.ROUND):
-                        gap, at = bc.distance(copper[a][layer], spot, below)
-                        tell(a, b, layer, asked, gap, at.x, at.y)
+                        for p, _pieces in close_places.apart(copper[a][layer], spot, below, asked[0], side(layer)):
+                            tell(a, b, layer, asked, p)
             asked = max(gaps, key=lambda x: x[0])
             below = reach(asked[0])
             for near, far in (layers, layers[::-1]) if below > thick else ():
                 for spot in bc.spots(bc.meet(edge(a, near), edge(b, far), below)):
-                    one = bc.meet(spot, edge(a, near), below)
-                    if way := ground.through_air(one, spot, below - bc.ROUND):
-                        tell(a, b, None, asked, way[0], *way[1])
+                    for p in close_places.through_air(ground, edge(a, near), spot, below, asked[0], side(near)):
+                        tell(a, b, None, asked, p)
         return [place for found in out.values() for place in found]
