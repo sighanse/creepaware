@@ -35,6 +35,17 @@ def test_excluded_faults_fill_the_count_but_are_no_faults() -> None:
     assert final_checks.uncounted({"violations": report["violations"][1:]}) == []
 
 
+def test_another_part_of_a_long_cosmetic_list_is_no_new_fault() -> None:
+    """KiCad lists some 199 of 233 footprints without a library, and not the same ones once the board is routed."""
+    def listed(kind: str, start: int, many: int) -> dict[str, Any]:
+        return {"violations": [fault(x) | {"type": kind} for x in range(start, start + many)]}
+    cap = final_checks.CAP
+    assert not final_checks.Drc.between(listed("silk_overlap", 0, cap), listed("silk_overlap", 9, cap)).failed
+    assert len(final_checks.Drc.between(listed("silk_overlap", 0, 9), listed("silk_overlap", 1, 9)).fresh) == 1
+    got = final_checks.Drc.between(listed("clearance", 0, cap), listed("clearance", 9, cap))
+    assert (len(got.fresh), got.lost) == (9, ["clearance"])   # one that a track can cause still fails
+
+
 def test_an_open_net_with_a_slash_in_its_name_is_found() -> None:
     """The board file and pcbnew say {slash} where KiCad's report has a plain one."""
     net = "/a{slash}b/X"
