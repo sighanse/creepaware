@@ -7,6 +7,9 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+### Changed
+- `pour` draws its outline in seconds where it took minutes: round zones of other nets, whose rounded edges have thousands of
+  short sides.
 
 ## [0.2.0] - 2026-12-30
 ### Added
