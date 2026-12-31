@@ -10,6 +10,7 @@ Start with [README.md](README.md). `python creepaware COMMAND --help` lists ever
 - [When a net stays open](#when-a-net-stays-open)
 - [Checking](#checking)
 - [Results](#results): exit codes, `--json`, pictures
+- [In a KiCad jobset](#in-a-kicad-jobset): the check together with your Gerbers
 - [Use from Python](#use-from-python)
 - [Limits](#limits)
 - [What a version may change](#what-a-version-may-change)
@@ -202,8 +203,8 @@ doesn't carry off the heat the pad's thermal spokes are there to keep.
 **Thermal spokes:** KiCad draws four a pad and drops those that meet no copper, near the pour's edge for example. `pour` looks
 at twelve angles for every pad, turns its spokes to where most of them should reach the pour, and says which it turned. KiCad
 then fills the board again, up to four times, and the spokes are counted: a pad that got fewer than expected tries another
-angle or goes back, and so do the pads round one that is left too weakly joined. Pads of one part with the same number turn together. A pad that gains nothing keeps its angle, and only
-pads of the poured net turn.
+angle or goes back, and so do the pads round one that is left too weakly joined. Pads of one part with the same number turn
+together. A pad that gains nothing keeps its angle, and only pads of the poured net turn.
 
 **The result** is filled and judged as in `route`: KiCad's DRC may find nothing new, every pad of the net must be joined, and the
 filled copper must keep the distances. Else it ends with 1, and the board is written all the same, to look at. A pad stays
@@ -354,6 +355,26 @@ only repeats their fields; for `check` it is accepted gaps, the `path` of each g
 in colour, the measured way between them as a black line, the distance asked as a circle, and the text of the screen; the
 others get their number and text. Any browser opens the file.
 
+## In a KiCad jobset
+A jobset makes all your outputs with one click. With `check` as one of its jobs, a board that fails gives no new Gerbers:
+
+1. In KiCad's project window open or make a jobset, and add the job *Special: Execute Command*.
+2. Give it this command, with your own path to `creepaware`:
+   `python "/path/to/creepaware" check "${KIPRJMOD}/${PROJECTNAME}.kicad_pcb" --drc`
+3. Choose that its output is recorded, and **don't** let it ignore a non-zero exit code.
+4. Move it to the top of the list, and tick it for the destination that has the Gerbers.
+
+- `python` must be the one that knows `pcbnew`: see [What you need](README.md#what-you-need).
+- **If the check fails,** KiCad marks the job and the destination as failed and leaves its folder as it was. Files of an
+  earlier run may still lie there.
+- Fill the pours and save the board first: the jobs read the file. With `--fill` the check would measure other copper than
+  the Gerbers have.
+- `--json "${JOBSET_OUTPUT_WORK_PATH}/distances.json"` puts the report beside the Gerbers.
+- For automatic checks: `kicad-cli jobset run --stop-on-error -f outputs.kicad_jobset my-board.kicad_pro` stops at the first
+  failed job and doesn't end with 0.
+
+Tried with KiCad 10's `kicad-cli` on Linux.
+
 ## Use from Python
 The module `creepaware.api` is for other programs. Run them with KiCad's Python, with the folder that holds `creepaware/` on the
 import path. Its docstring lists what you can rely on; every other module may change at any time. It never writes to your
@@ -392,12 +413,10 @@ stop at a board without any creepage rule; with `--no-creepage-rules`, `route` a
 **The router**
 - It counts the way round slots, cut-outs, unplated holes and notches in the board's edge by the widths of the pollution
   degree, and always keeps the clearance through the air. A notch counts for at most 10 mm. All of them make it slower.
-- It also counts the way to a net on the other side, over the board's edge or through a slot or hole of any width, up to about
-  0.2 mm too short. It takes no credit there for another slot in between, so it may keep more distance than needed.
-- Through the air a way to the other side may slant across the opening. Beside an outline with notches the router takes the
-  straight line for it, even where the board is in between, so it may keep more distance than needed.
-- Dimensions and tables drawn on a copper layer count as the box round them. A text longer than its table cell isn't seen
-  past the cell, because KiCad's Python doesn't report it.
+- It also counts the way to a net on the other side, over the board's edge or through a slot or hole of any width. It may keep
+  more distance there than needed: it takes that way up to about 0.2 mm too short, gives no credit for another slot in between,
+  and beside an outline with notches takes the straight line through the air, even where the board is in between.
+- Dimensions and tables drawn on a copper layer count as the box round them; a text that runs out of its table cell isn't seen.
 - Tracks keep off the widest part of countersunk, stepped and back-drilled holes, on both sides.
 - Tracks keep off openings drawn in the solder mask (logos, artwork). An opening over pads of several nets, such as a solder
   jumper's, isn't seen; KiCad's DRC judges it at the end.
