@@ -86,7 +86,7 @@ def fill(pcb: Path, net: str, book: kr.RuleBook) -> tuple[dict[str, Any], dict[s
     for pad in pads:   # pads without a number have nothing to do with each other
         pins[f"{_id(pad.GetParentFootprint())} {pad.GetNumber()}" if pad.GetNumber() else _id(pad)].append(_id(pad))
 
-    report = gap_check.fill(pcb)
+    report = gap_check.fill(pcb, joints=True)
     now = joints_of(load_board(pcb), report, net, own, book)
     angles: Mapping[str, float] = own
     if any(joint.weak or min(joint.whole.values(), default=FULL) < FULL for joint in now.values()):
@@ -98,7 +98,7 @@ def fill(pcb: Path, net: str, book: kr.RuleBook) -> tuple[dict[str, Any], dict[s
                       promised(filled, net, own, book), len(apart))
         while turns.next():
             turn(pcb, turns.angles)
-            report = gap_check.fill(pcb)
+            report = gap_check.fill(pcb, joints=True)
             filled = load_board(pcb)
             now, apart = joints_of(filled, report, net, own, book), loose(filled, net)
             lost = set[str]().union(*apart) - before
@@ -107,9 +107,9 @@ def fill(pcb: Path, net: str, book: kr.RuleBook) -> tuple[dict[str, Any], dict[s
         angles = turns.best()
         if angles != turns.angles:   # the last turn lost more than it gained
             turn(pcb, angles)
-            report = gap_check.fill(pcb)
-    if gap_check.teardrops(load_board(pcb)):   # these fit the pour as it was before the last fill
-        report = gap_check.settle(pcb)
+            gap_check.fill(pcb, joints=True)
+    # teardrops fit the pour as it was before the last fill
+    report = gap_check.settle(pcb) if gap_check.teardrops(load_board(pcb)) else gap_check.judged(pcb)
     names = {_id(pad): f"{ref_of(pad.GetParentFootprint())}.{pad.GetNumber()}" for pad in pads}
     return report, {names[pad]: angle for pad, angle in angles.items() if angle != own[pad]}
 

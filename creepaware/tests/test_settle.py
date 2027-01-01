@@ -10,7 +10,7 @@ import pytest
 
 pcbnew = pytest.importorskip("pcbnew")
 
-from creepaware._internal import check_board, final_checks, gap_check  # noqa: E402 (after the skip)
+from creepaware._internal import check_board, final_checks, gap_check, kicad_cli  # noqa: E402 (after the skip)
 from creepaware._internal.errors import BoardError  # noqa: E402
 from creepaware.tests.test_gap_check import OX, OY, board_with  # noqa: E402
 
@@ -114,9 +114,9 @@ def count_fills(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     fills: list[Path] = []
     once = gap_check.fill
 
-    def fill(path: Path) -> dict[str, Any]:
+    def fill(path: Path, *, joints: bool = False) -> dict[str, Any]:
         fills.append(path)
-        return once(path)
+        return once(path, joints=joints)
 
     monkeypatch.setattr(gap_check, "fill", fill)
     return fills
@@ -140,6 +140,39 @@ def test_only_as_many_fills_as_it_takes(changed: Path, monkeypatch: pytest.Monke
     board.Save(str(changed))
     gap_check.settle(changed)
     assert len(fills) == 5
+
+
+def test_a_settled_board_is_judged_on_everything(changed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fills before look at the joints alone; what comes back is all KiCad finds on the board as it is then."""
+    looks: list[object] = []
+    quick = kicad_cli.quick
+
+    def noted(*args: Any, only: Any = None) -> Any:
+        looks.append(only)
+        return quick(*args, only=only)
+
+    severities = {"design_settings": {"rule_severities": {"silk_over_copper": "warning", "clearance": "error"}}}
+    project = changed.with_suffix(".kicad_pro")
+    project.write_text(json.dumps({**json.loads(project.read_text(encoding="utf-8")), "board": severities}),
+                       encoding="utf-8")
+    monkeypatch.setattr(kicad_cli, "quick", noted)
+    said = gap_check.settle(changed)
+    assert looks == [gap_check.JOINTS] * 3 + [None]
+    assert "silk_over_copper" in {v["type"] for v in said["violations"]}
+    again = gap_check.fill(changed)   # filled once more, with all checks in the same run
+    assert final_checks.violations(said) == final_checks.violations(again)
+    assert len(said["unconnected_items"]) == len(again["unconnected_items"])
+
+
+def test_a_look_at_the_joints_fills_alike(changed: Path, tmp_path: Path) -> None:
+    """Leaving checks out changes no copper and nothing KiCad says of the joints."""
+    other = tmp_path / "other.kicad_pcb"
+    for ext in (".kicad_pcb", ".kicad_pro", ".kicad_dru"):
+        shutil.copyfile(changed.with_suffix(ext), other.with_suffix(ext))
+    for _ in range(2):
+        full, brief = gap_check.fill(changed), gap_check.fill(other, joints=True)
+        assert gap_check._copper(pcbnew.LoadBoard(str(changed))) == gap_check._copper(pcbnew.LoadBoard(str(other)))
+        assert len(full["unconnected_items"]) == len(brief["unconnected_items"])
 
 
 def test_a_board_that_never_settles_is_not_judged(changed: Path, monkeypatch: pytest.MonkeyPatch) -> None:

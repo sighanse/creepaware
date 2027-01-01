@@ -213,8 +213,9 @@ def spots(shape: Any) -> list[Any]:
 def close_pieces(copper: Mapping[Key, Sides]) -> Callable[[Key, Key, int, float], list[Any]]:
     """Return a function that gives the pieces of net b closer than some mm to net a on a layer: (a, b, layer, mm).
 
-    Growing a big pour is what takes the time in this check. So each net is grown once per distance, and first the
-    simpler one of the two: mostly nothing is near it, and the other one needn't be grown at all.
+    Growing a big pour is what takes the time in this check, so it is never grown whole for a simpler net. That one is
+    grown first: mostly nothing of the pour is near it, and what is near is all that can be closer than asked. Each net
+    is grown whole once per distance at most.
     """
     @functools.lru_cache(maxsize=GROWN)
     def wide(net: Key, layer: int, grow: float) -> Any:
@@ -224,8 +225,9 @@ def close_pieces(copper: Mapping[Key, Sides]) -> Callable[[Key, Key, int, float]
         one, two = copper[a][layer], copper[b][layer]
         if apart(one, two, grow):
             return []
-        if two.TotalVertices() < one.TotalVertices() and not common(wide(b, layer, grow + SPARE), one).OutlineCount():
-            return []
+        if two.TotalVertices() < one.TotalVertices():
+            near = common(wide(b, layer, grow + SPARE), one)
+            return spots(common(grown(near, grow), two)) if near.OutlineCount() else []
         return spots(common(wide(a, layer, grow), two))
     return close
 

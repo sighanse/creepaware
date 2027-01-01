@@ -30,7 +30,7 @@ import math
 import shutil
 import sys
 import tempfile
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -56,6 +56,7 @@ TINY = 2 * bc.ROUND  # mm, a creepage under this can't be told from nothing
 MOST_NAMED = 8       # places named in one message
 SAME = 0.05          # mm, how far a place may move between two versions of a board and count as the same
 FILL_TIMEOUT = 1800  # s, one kicad-cli run that fills the zones
+JOINTS = ("starved_thermal",)   # with the unconnected items, what KiCad says of how a pour joins its pads
 MOST_FILLS = 6       # runs until the teardrops fit; two or three are usual
 KINDS = ("Pad", "Track", "Via", "Zone", "Graphic")   # KiCad's A.Type: a rule may ask more of some
 
@@ -104,16 +105,29 @@ def method_of(board: Any, degree: int) -> Method:
                   pcbnew.ToMM(board.GetDesignSettings().GetBoardThickness()))
 
 
-def fill(path: Path) -> dict[str, Any]:
+def fill(path: Path, *, joints: bool = False) -> dict[str, Any]:
     """Fill the zones of a board file in place, with kicad-cli; return what its DRC says then, creepage left out.
 
+    joints: only look at how the pours join their pads, for a fill that isn't the last: the rest of the DRC can take a
+    third of the time. judged() tells the rest.
     Not with pcbnew: in the process that made the board it filled as if the .kicad_dru weren't there (KiCad 10).
     """
     progress.say("KiCad fills the zones", stage=True)
+    return _drc(path, "--refill-zones", "--save-board", only=JOINTS if joints else None)
+
+
+def judged(path: Path) -> dict[str, Any]:
+    """Return what KiCad's DRC says of a board file as it is filled, creepage left out: as fill() does."""
+    progress.say("KiCad's DRC on the filled board", stage=True)
+    return _drc(path)
+
+
+def _drc(path: Path, *options: str, only: Collection[str] | None = None) -> dict[str, Any]:
+    """Run KiCad's DRC without creepage on a board file, see kicad_cli.quick(); return its report."""
     with tempfile.TemporaryDirectory() as folder:
         report = Path(folder) / "drc.json"
         try:
-            run = kicad_cli.quick(path, report, FILL_TIMEOUT, "--refill-zones", "--save-board", "--severity-all")
+            run = kicad_cli.quick(path, report, FILL_TIMEOUT, *options, "--severity-all", only=only)
         except FileNotFoundError:
             raise BoardError("kicad-cli not found: fill the zones in KiCad (press B) and save") from None
         if run.returncode:
@@ -149,12 +163,14 @@ def settle(path: Path) -> dict[str, Any]:
     KiCad fits its teardrops to the pours as they were before a fill. After one fill of a changed board some may be
     missing, or left over, that the next fill draws or takes away (kicad-cli 10). Without teardrops one fill is enough.
     """
-    before = _copper(load_board(path))
+    board = load_board(path)
+    if not teardrops(board):
+        return fill(path)
+    before = _copper(board)
     for _ in range(MOST_FILLS):
-        said = fill(path)
-        board = load_board(path)
-        if not teardrops(board) or (after := _copper(board)) == before:
-            return said
+        fill(path, joints=True)
+        if (after := _copper(load_board(path))) == before:
+            return judged(path)
         before = after
     raise BoardError(f"KiCad's teardrops and pours still change after {MOST_FILLS} fills of {path.name}: "
                      "no telling what copper the board will have")

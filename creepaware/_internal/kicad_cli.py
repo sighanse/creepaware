@@ -6,7 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 from creepaware._internal.errors import BoardError
@@ -42,27 +42,33 @@ def drc(board: Path, report: Path, timeout: float, *options: str) -> subprocess.
             view.unlink()
 
 
-def quick(board: Path, report: Path, timeout: float, *options: str) -> subprocess.CompletedProcess[str]:
+def quick(board: Path, report: Path, timeout: float, *options: str,
+          only: Collection[str] | None = None) -> subprocess.CompletedProcess[str]:
     """Run drc() without KiCad's creepage check, which takes from minutes to hours where there is much copper.
 
     It runs on a copy whose project tells KiCad to ignore that type of fault, and never the unconnected items: whether
     a pour reaches its pads is read from them. Nothing else of the check depends on it, nor does the filling of zones:
     with --save-board among the options the board file is replaced by the copy.
+
+    only: the types of fault wanted beside the unconnected items; the project's others are left out as well. None: all.
     """
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder) / board.name
         for ext in (".kicad_pcb", ".kicad_pro", ".kicad_dru"):
             if board.with_suffix(ext).is_file():
                 shutil.copyfile(board.with_suffix(ext), copy.with_suffix(ext))
-        _set_severities(copy.with_suffix(".kicad_pro"))
+        _set_severities(copy.with_suffix(".kicad_pro"), only)
         done = _run(copy, report, timeout, options)
         if "--save-board" in options and not done.returncode:
             shutil.copyfile(copy, board)
         return done
 
 
-def _set_severities(project: Path) -> None:
-    """Have KiCad ignore creepage faults and report unconnected items; without the file it has no rules either."""
+def _set_severities(project: Path, only: Collection[str] | None) -> None:
+    """Have KiCad ignore creepage faults and report unconnected items; without the file it has no rules either.
+
+    only: see quick(). A type the project doesn't name is checked all the same: that costs time, no more.
+    """
     if not project.is_file():
         return
     try:
@@ -70,6 +76,8 @@ def _set_severities(project: Path) -> None:
         place = data
         for key in ("board", "design_settings", "rule_severities"):
             place = place.setdefault(key, {})
+        if only is not None:
+            place |= dict.fromkeys(place.keys() - set(only), "ignore")
         place |= {"creepage": "ignore", "unconnected_items": "error"}
     except (ValueError, AttributeError, TypeError):
         raise BoardError(f"{project.name} can't be read as a KiCad project") from None

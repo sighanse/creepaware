@@ -164,6 +164,19 @@ def test_kicad_is_spared_the_creepage_check(tmp_path: Path, monkeypatch: pytest.
             kicad_cli.quick(board, tmp_path / "r.json", 9)
 
 
+def test_a_brief_check_leaves_the_wanted_types_as_the_project_has_them(tmp_path: Path) -> None:
+    """A type the project ignores stays ignored, also when it is asked for; unconnected items always count."""
+    project = tmp_path / "b.kicad_pro"
+    for own in ("warning", "ignore"):
+        severities = {"clearance": "error", "starved_thermal": own, "unconnected_items": "ignore"}
+        project.write_text(json.dumps({"board": {"design_settings": {"rule_severities": severities}}}),
+                           encoding="utf-8")
+        kicad_cli._set_severities(project, gap_check.JOINTS)
+        said = json.loads(project.read_text(encoding="utf-8"))["board"]["design_settings"]["rule_severities"]
+        assert said == {"clearance": "ignore", "starved_thermal": own, "creepage": "ignore",
+                        "unconnected_items": "error"}
+
+
 def test_view_settings_that_are_a_link_stop_the_check(tmp_path: Path) -> None:
     """KiCad would write through it, over a file that has nothing to do with the board."""
     other = tmp_path / "other.txt"
