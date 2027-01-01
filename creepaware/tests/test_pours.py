@@ -25,6 +25,7 @@ from creepaware._internal import board_copper as bc
 from creepaware._internal import gap_check as gc
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.board_files import load_board
+from creepaware._internal.kicad.convert import given
 
 Point = tuple[float, float]
 Edge = tuple[Point, Point]
@@ -155,7 +156,7 @@ def compare(seed: int, folder: Path) -> list[str]:
     for p in air_gaps.Air(board, book(asking(more)), zones).pours(gc.LEAST):
         key = frozenset((p.net, p.other))
         said[key] = min(p.gap, said.get(key, math.inf))
-    drawn = [(z.net, edges(z.fill(layer).raw)) for z, layer in zones]
+    drawn = [(z.net, edges(given(z.fill(layer)))) for z, layer in zones]
     for (a, first), (b, second) in itertools.combinations(drawn, 2):
         real = min(min(*(off(p, f) for p in e), *(off(p, e) for p in f)) for e in first for f in second)
         gap = said.get(frozenset((a, b)))

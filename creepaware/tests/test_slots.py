@@ -11,11 +11,11 @@ import pytest
 from creepaware._internal import board_copper, surface
 from creepaware._internal import explain as ex
 from creepaware._internal import slots as sl
+from creepaware._internal.areas import rectangle
 from creepaware._internal.board_model import Board, Obstacle, Route
 from creepaware._internal.board_reader import NOTCH_OUT, SLOT_EASE, read_board, read_slots
 from creepaware._internal.exact_check import check, long_way
 from creepaware._internal.geometry import Capsule, Circle, Polygon, Pt
-from creepaware._internal.kicad.shapes import rectangle
 from creepaware._internal.router_settings import Settings
 from creepaware._internal.sigroute import Router
 from creepaware.tests.test_gap_check import OX, OY, board_with, cut

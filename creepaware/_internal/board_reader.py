@@ -10,10 +10,10 @@ from collections.abc import Iterable, Iterator
 from typing import Any
 
 from creepaware._internal import board_copper, drawings, notices, surface
+from creepaware._internal.areas import Area, Ring, polygon, side_by_side
 from creepaware._internal.board_model import LAYERS, Board, Obstacle, Pad
 from creepaware._internal.geometry import Capsule, Circle, Polygon, Pt, Shape, arc_points, bbox, mm, nm
 from creepaware._internal.kicad import board as kb
-from creepaware._internal.kicad.shapes import Area, Ring, polygon, side_by_side
 from creepaware._internal.slots import Slots, simpler
 from creepaware._internal.walls import Walls
 

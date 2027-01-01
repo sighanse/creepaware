@@ -4,10 +4,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from creepaware._internal.areas import Area
 from creepaware._internal.board_model import LAYERS, Board, islands
 from creepaware._internal.geometry import Pt, ends_of, nm
 from creepaware._internal.kicad import board as kb
-from creepaware._internal.kicad.shapes import Area
 
 
 def pours(board: Any) -> list[kb.Zone]:

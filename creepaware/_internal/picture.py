@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from creepaware._internal import board_copper, gap_check, json_report
+from creepaware._internal.areas import Area, side_by_side
 from creepaware._internal.geometry import nm
 from creepaware._internal.kicad import board as kb
-from creepaware._internal.kicad.shapes import Area, side_by_side
 
 SIDES = ("top", "bottom")
 MOST = 24                 # close-ups in one file; the others are on the overview, with their text below it

@@ -31,10 +31,10 @@ def test_the_slot_picture_is_up_to_date() -> None:
 def test_check_measures_the_distances_drawn(slot: rp.Slot) -> None:
     """The line drawn round the slot is as long as the way the distance check finds."""
     pcbnew = pytest.importorskip("pcbnew")
-    from creepaware._internal import surface
-    from creepaware._internal.kicad import shapes
+    from creepaware._internal import areas, surface
+    from creepaware._internal.kicad.convert import taken
 
-    def oval(x: float, r: float, up: float = 0.0) -> shapes.Area:
+    def oval(x: float, r: float, up: float = 0.0) -> areas.Area:
         """Return a circle round (x, 0), or an upright shape with round ends whose centres are up from the middle."""
         poly = pcbnew.SHAPE_POLY_SET()
         poly.NewOutline()
@@ -42,9 +42,9 @@ def test_check_measures_the_distances_drawn(slot: rp.Slot) -> None:
             turn = math.radians(5 * k)
             poly.Append(pcbnew.FromMM(x + r * math.cos(turn)),
                         pcbnew.FromMM(r * math.sin(turn) + math.copysign(up, math.sin(turn))))
-        return shapes.Area(poly)
+        return taken(poly)
 
-    board = shapes.rectangle(*(pcbnew.FromMM(v) for v in (-20, -20, 20, 20)))
+    board = areas.rectangle(*(pcbnew.FromMM(v) for v in (-20, -20, 20, 20)))
     area = board.less(oval(0, slot.width / 2, (slot.length - slot.width) / 2))
     one, two = (oval(side * slot.apart / 2, slot.pad) for side in (-1, 1))
     found = surface.Surface(area, 1.6, 1.0).way(one, two, 20.0)

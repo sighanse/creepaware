@@ -1,7 +1,8 @@
 """Areas made of polygons with holes, and the geometry done with them, by KiCad's own library (needs pcbnew).
 
 Coordinates and lengths are whole nanometres, as in KiCad. An Area never changes: whatever is done to one gives a new
-one. Every distance the package reports is measured with these, so what replaces this module must give the same answers.
+one. Every distance the package reports is measured with these, so its twin without KiCad (own_areas.py) must give the
+same answers. Other modules get their areas from areas.py, which chooses between the two.
 """
 from __future__ import annotations
 

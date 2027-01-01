@@ -10,10 +10,10 @@ from typing import Any, TypeVar
 
 from creepaware._internal import drawings, surface
 from creepaware._internal import kicad_rules as kr
+from creepaware._internal.areas import Area, side_by_side
 from creepaware._internal.errors import BoardError
 from creepaware._internal.geometry import nm
 from creepaware._internal.kicad import board as kb
-from creepaware._internal.kicad.shapes import Area, side_by_side
 
 SLACK = 0.02         # mm, resolution of the measured gap
 ROUND = 0.005        # mm, what the outlines of two round shapes (ARC each, drawn outside) may take off a gap

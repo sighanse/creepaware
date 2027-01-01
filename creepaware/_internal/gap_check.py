@@ -47,11 +47,11 @@ from creepaware._internal import (
 )
 from creepaware._internal import board_copper as bc
 from creepaware._internal import kicad_rules as kr
+from creepaware._internal.areas import Area
 from creepaware._internal.board_files import load_board
 from creepaware._internal.errors import BoardError
 from creepaware._internal.geometry import mm
 from creepaware._internal.kicad import board as kb
-from creepaware._internal.kicad.shapes import Area
 
 CREEPAGE, CLEARANCE = "creepage", "clearance"   # along the surface, through the air
 LEAST = 1.0          # mm, clearance under this is left to KiCad's DRC (but between zones), and so is a part's creepage

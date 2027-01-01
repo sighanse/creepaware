@@ -7,16 +7,15 @@ import pytest
 
 pcbnew = pytest.importorskip("pcbnew")
 
-from creepaware._internal import surface  # noqa: E402 (after the skip)
-from creepaware._internal.kicad import shapes  # noqa: E402
+from creepaware._internal import areas, surface  # noqa: E402 (after the skip)
 
 MM = 1_000_000
 THICK = 1.6
 
 
-def box(x0: float, y0: float, x1: float, y1: float) -> shapes.Area:
+def box(x0: float, y0: float, x1: float, y1: float) -> areas.Area:
     """Return a rectangle, in mm."""
-    return shapes.rectangle(*(round(v * MM) for v in (x0, y0, x1, y1)))
+    return areas.rectangle(*(round(v * MM) for v in (x0, y0, x1, y1)))
 
 
 def board(*cuts: tuple[float, float, float, float]) -> surface.Surface:

@@ -15,6 +15,7 @@ from creepaware._internal.board_model import Obstacle  # noqa: E402
 from creepaware._internal.errors import BoardError  # noqa: E402
 from creepaware._internal.geometry import Capsule, Circle, Polygon, Pt  # noqa: E402
 from creepaware._internal.kicad import board as kb  # noqa: E402
+from creepaware._internal.kicad.convert import given  # noqa: E402
 from creepaware._internal.walls import STEP  # noqa: E402
 from creepaware.tests import random_boards  # noqa: E402
 
@@ -120,7 +121,7 @@ def test_all_copper_of_a_board_is_read_where_kicad_has_it(seed: int, tmp_path: P
     random_boards.make(tmp_path / "x.kicad_pcb", seed)
     board = pcbnew.LoadBoard(str(tmp_path / "x.kicad_pcb"))
     scatter(board, random.Random(seed))  # noqa: S311 (test boards)
-    truth = {(net, 0 if layer == pcbnew.F_Cu else 1): shape.raw
+    truth = {(net, 0 if layer == pcbnew.F_Cu else 1): given(shape)
              for net, both in board_copper.copper_of(board, []).items() if not net.startswith(board_copper.NO_NET)
              for layer, shape in both.items() if shape}
     taken = seen(board)
@@ -177,7 +178,7 @@ def test_an_arc_is_measured_where_it_is(sweep: float, share: float, tmp_path: Pa
     (both,) = board_copper.copper_of(board, []).values()
     for part in (0.1, 0.5, 0.9):
         turn = math.radians(sweep * part)
-        assert both[pcbnew.F_Cu].raw.Contains(pcbnew.VECTOR2I_MM(30 + 10 * math.cos(turn), 30 + 10 * math.sin(turn)))
+        assert given(both[pcbnew.F_Cu]).Contains(pcbnew.VECTOR2I_MM(30 + 10 * math.cos(turn), 30 + 10 * math.sin(turn)))
 
 
 @pytest.mark.parametrize(("sweep", "share"), [(270, 0.2), (340, 0.9)])
@@ -199,7 +200,7 @@ def test_a_drawn_arc_is_measured_where_it_is(sweep: float, share: float, tmp_pat
   (stroke (width 0.2) (type default)) (layer "F.Cu")))""", encoding="utf-8")
     ((_net, side, shape, _part),) = drawings.on_copper(board_files.load_board(path))
     assert side == 0
-    assert shape.raw.Contains(pcbnew.VECTOR2I_MM(x[3], y[3]))
+    assert given(shape).Contains(pcbnew.VECTOR2I_MM(x[3], y[3]))
 
 
 def board_of(folder: Path, things: str, edge: str = "(end 40 40)") -> Any:

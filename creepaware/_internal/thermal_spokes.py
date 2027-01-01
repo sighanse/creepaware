@@ -21,12 +21,12 @@ from typing import Any
 
 from creepaware._internal import gap_check, progress
 from creepaware._internal import kicad_rules as kr
+from creepaware._internal.areas import Area, polygon
 from creepaware._internal.board_copper import item_of
 from creepaware._internal.board_files import load_board
 from creepaware._internal.errors import BoardError
 from creepaware._internal.geometry import Pt, mm, nm
 from creepaware._internal.kicad import board as kb
-from creepaware._internal.kicad.shapes import Area, polygon
 from creepaware._internal.own_pours import pours
 
 # Degrees; four spokes look the same every 90. Of angles equally good the first is taken: the tidy ones lead.

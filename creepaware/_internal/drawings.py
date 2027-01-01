@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
+from creepaware._internal.areas import Area
 from creepaware._internal.kicad import board as kb
-from creepaware._internal.kicad.shapes import Area
 
 # net ("" for none), 0 top or 1 bottom, an area that covers it, reference of the part it is in or ""
 Drawing = tuple[str, int, Area, str]

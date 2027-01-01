@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 
 from creepaware import __version__
-from creepaware._internal import BESIDE, board_settings, fitness, sigsearch
+from creepaware._internal import BESIDE, areas, board_settings, fitness, sigsearch
 from creepaware._internal.kicad import board as kb
 from creepaware._internal.plain_rules import PART, plain_rules, unquoted
 
@@ -213,7 +213,8 @@ def computer() -> list[str]:
     lib, what = sigsearch.load()
     return [f"creepaware {__version__}", f"KiCad {kicad}", f"Python {platform.python_version()}",
             f"system {platform.system()} {platform.release()} {platform.machine()}, {os.cpu_count()} processors",
-            f"C loops {'in use' if lib else f'not in use: {what}'}", *([f"warning: {said}"] if said else [])]
+            f"C loops {'in use' if lib else f'not in use: {what}'}", *([f"warning: {said}"] if said else []),
+            *filter(None, [areas.note()])]
 
 
 def about_board(board: Path, names: Names | None) -> list[str]:

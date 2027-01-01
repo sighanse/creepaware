@@ -22,6 +22,7 @@ from creepaware._internal import (  # noqa: E402 (after the skip)
     pour_board,
 )
 from creepaware._internal.geometry import Capsule, Circle, Polygon, distance  # noqa: E402
+from creepaware._internal.kicad.convert import given  # noqa: E402
 from creepaware._internal.pour_board import main  # noqa: E402
 from creepaware._internal.pour_shape import ROUND, widened  # noqa: E402
 from creepaware._internal.route_signals import main as route  # noqa: E402
@@ -202,7 +203,7 @@ def star(corners: int, turned: bool = False) -> Polygon:
                                                  for a in range(942))), star(9 * 2), star(9 * 2, turned=True)])
 def test_widened_covers_the_distance_and_hardly_more(shape: Circle | Capsule | Polygon, by: float) -> None:
     """Every point nearer than the distance lies in the wider shape, none much farther off does."""
-    rng, wide = random.Random(1), widened(shape, by).raw  # noqa: S311 (test points)
+    rng, wide = random.Random(1), given(widened(shape, by))  # noqa: S311 (test points)
     for _ in range(4000):
         x, y = rng.uniform(-4, 7), rng.uniform(-4, 7)
         away, inside = distance(shape, x, y), wide.Contains(pcbnew.VECTOR2I_MM(x, y))
