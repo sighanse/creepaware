@@ -16,7 +16,7 @@ from creepaware._internal.board_model import Apart, Keep, Obstacle
 from creepaware._internal.geometry import Capsule, Circle, Edge, Polygon, Shape, bbox, core
 from creepaware._internal.grid import Grid
 from creepaware._internal.slots import BLOCK, MOST_SIDES, Slots, Ways
-from creepaware._internal.walls import Walls
+from creepaware._internal.walls import Face, Walls
 
 MOST_MEASURED = 2000   # pieces of copper beside a slot whose cells are remembered; rip-up lays many of them again
 LONG_FACE = 1.0        # mm, behind a straight piece of wall this long the cells are left out one by one (other_side)
@@ -87,12 +87,22 @@ class CloseCells:
                     if face.long < LONG_FACE:
                         rest += caps
                     else:
-                        found.update(c for c in self._in_any(caps) if face.side(*self.grid.centre(c)) > -half - margin)
+                        found.update(self._before(face, -half - margin, self._in_any(caps)))
             found.update(self._in_any(rest))
             if len(self._behind) >= MOST_MEASURED:
                 self._behind.clear()
             cells = self._behind[shape, need, half] = array("I", sorted(found))
         return cells
+
+    def _before(self, face: Face, least: float, cells: Iterable[int]) -> list[int]:
+        """Return the cells whose centre is more than least (mm) on the board's side of a face.
+
+        That is Face.side() of Grid.centre(), written out: it is asked of millions of cells.
+        """
+        x0, y0, cell, nx = self.grid.x0, self.grid.y0, self.grid.cell, self.grid.nx
+        x, y, ux, uy = face.x, face.y, face.ux, face.uy
+        return [c for c in cells
+                if ux * (y0 + (c // nx + 0.5) * cell - y) - uy * (x0 + (c % nx + 0.5) * cell - x) > least]
 
     def _in_any(self, caps: Sequence[Capsule]) -> Iterable[int]:
         """Return the cells whose centre lies in one of some capsules, each once."""
