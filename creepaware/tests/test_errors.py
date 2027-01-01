@@ -45,6 +45,21 @@ def test_a_file_that_is_no_board(text: str, tmp_path: Path) -> None:
         load_board(pcb)
 
 
+@pytest.mark.parametrize(("saved_by", "newer"), [("99.0", True), ("10.99", True), ("10.0", False), ("9.0", False)])
+def test_a_board_of_a_newer_kicad_is_no_damaged_one(saved_by: str, newer: bool, tmp_path: Path,
+                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """KiCad 10 tells the two apart no better than with None; who saved the file is in its first lines."""
+    pytest.importorskip("pcbnew")
+    monkeypatch.setattr(module.pcbnew, "GetMajorMinorVersion", lambda: "10.0")
+    pcb = tmp_path / "b.kicad_pcb"
+    pcb.write_text(f'(kicad_pcb\n\t(version 20991231)\n\t(generator "pcbnew")\n\t(generator_version "{saved_by}")\n)\n',
+                   encoding="utf-8")
+    with pytest.raises(BoardError, match=r"can't read .*b\.kicad_pcb") as stop:
+        load_board(pcb)
+    assert (f"KiCad {saved_by} saved it" in str(stop.value)) == newer
+    assert ("downgrade --target 10.0" in str(stop.value)) == newer
+
+
 @pytest.mark.parametrize("end", ["", "\n", '"', ' "*.Mask"'])
 def test_a_board_cut_off_never_reaches_kicad(end: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """KiCad 10 hangs for ever on a file that ends inside a layer list."""

@@ -21,7 +21,7 @@ LOGS = TOP / "out" / "release-checks"
 RANDOM = {   # how many boards of each, the slowest first
     "test_random_boards": 60, "test_random_pours": 40, "test_random_rules": 200, "test_random_gaps": 200,
     "test_pours": 60, "test_air_gaps": 200, "test_nearest": 60, "test_turned_boards": 60, "test_damaged_files": 60}
-MISSING = re.compile(r"^SKIPPED.*(?:pcbnew|kicad-cli|compiler)", re.MULTILINE)   # else a pass says little
+MISSING = re.compile(r"^SKIPPED.*(?:pcbnew|kicad-cli|compiler|pyclipper)", re.MULTILINE)   # else a pass says little
 
 
 def first_of(version: str) -> int:

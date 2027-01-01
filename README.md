@@ -14,7 +14,8 @@ your board's own rules.
 **An early version, tested on Linux only.** A pass is no safety approval: see [What a pass doesn't say](#what-a-pass-doesnt-say).
 
 ## What you need
-- KiCad 10 and its Python (3.11 or newer). It is the right Python when `python -c "import pcbnew"` prints nothing.
+- **KiCad 10** and its Python (3.11 or newer). **KiCad 11 doesn't work yet:** it no longer has `pcbnew`, the Python module
+  creepaware is built on. You have the right Python when `python -c "import pcbnew"` prints nothing.
   Where there is no `python` command, as on Ubuntu and Debian, write `python3` instead, here and below.
 - Optional: a C compiler, which makes the router faster.
 
@@ -73,7 +74,8 @@ For your own board, first write its creepage rules: [Rules for your own board](M
   [In a KiCad jobset](MANUAL.md#in-a-kicad-jobset).
 - `route`, `pour` and `check` can also write the result for other programs (`--json FILE`); `route` and `check` can draw
   every problem (`--picture FILE.svg`).
-- `check --distances FILE.md` writes a record for a product's papers: how near the net classes come, also where that is far enough.
+- `check --distances FILE.md` writes a record for a product's documentation: how near the net classes come, even where
+  that is far enough.
 - **In automatic checks use `--strict`:** `route`, `pour` and `check` then also fail on a warning, such as a rule that fits nothing.
 - **Exit code 0** means that nothing **that was measured** is too close and that every net is complete (`route`) or
   every pad of the net is joined (`pour`).
@@ -94,9 +96,9 @@ More than two copper layers, differential pairs, length matching and placement. 
 `route` leaves a net to its zones when they take in all its pads, and `--poured` names those you will draw later.
 
 ## More
-- [MANUAL.md](MANUAL.md): rules, options, open nets, all limits, the tests, and what a new version may change
+- [MANUAL.md](MANUAL.md): rules, options, open nets, all limits, and what a new version may change
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to report a fault or change the code
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to report a fault, change the code or run the tests
 - [SECURITY.md](SECURITY.md): how to report anything that could harm a computer
 
 creepaware is maintained in spare time: best effort, no promises.

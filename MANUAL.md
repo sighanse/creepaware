@@ -14,7 +14,6 @@ Start with [README.md](README.md). `python creepaware COMMAND --help` lists ever
 - [Use from Python](#use-from-python)
 - [Limits](#limits)
 - [What a version may change](#what-a-version-may-change)
-- [Tests](#tests)
 
 ## Rules for your own board
 The tools bring no distances of their own. You set both parts in KiCad, under Board Setup:
@@ -95,7 +94,7 @@ faulty rule. Without `kicad-cli` they only say that the file wasn't tested.
   condition fits either, they apply the rule.
 - `isPlated()` is true only for through-hole pads and vias. Only pads have a `Hole_Size_X`; for a via use `A.Hole`.
 
-**Warnings about slips:** a wrong name in a rule or class drops a distance, and KiCad says nothing. The exit code stays the
+**Warnings about mistakes:** a wrong name in a rule or class drops a distance, and KiCad says nothing. The exit code stays the
 same, because a rule may have no use on this board. **With `--strict`, any warning fails `route` and `check`:** they end with
 1, list the warnings again, and `failed` holds `warnings`. Use it in automatic checks, where nobody reads the text. It needs
 the last checks of `route`, so it can't go with `--no-drc`.
@@ -153,8 +152,8 @@ close, let [`pour`](#pouring-ground) draw it, give its zone a clearance as large
 - `--no-drc` skips the DRC and the measured distances. Only the router's own check of tracks and vias is left, and the
   command says so.
 
-**Long runs** say now and then how far they are, on stderr. The first line comes after 10 seconds and the next ones farther and
-farther apart, at most 5 minutes. A run of an hour prints about 20 of them. `-v` tells instead what is done with each net.
+**Long runs** report their progress on stderr. The first line comes after 10 seconds, the next ones at growing
+intervals of at most 5 minutes. A run of an hour prints about 20 of them. `-v` shows what is done with each net instead.
 
 ```
 [1:20] routing: net 34 of 93, 2 not complete
@@ -203,18 +202,18 @@ doesn't carry off the heat the pad's thermal spokes are there to keep.
 **Thermal spokes:** KiCad draws four a pad and drops those that meet no copper, near the pour's edge for example. `pour` looks
 at twelve angles for every pad, turns its spokes to where most of them should reach the pour, and says which it turned. KiCad
 then fills the board again, up to four times, and the spokes are counted: a pad that got fewer than expected tries another
-angle or goes back, and so do the pads round one that is left too weakly joined. A pad whose spoke holds a piece of the pour
-that would else be cut loose goes back too, even where another angle has more spokes. Pads of one part with the same number turn
+angle or goes back, and so do the pads round one that is left too weakly joined. A pad also goes back if turning it would cut off
+a piece of the pour, even where another angle has more spokes. Pads of one part with the same number turn
 together. A pad that gains nothing keeps its angle, and only pads of the poured net turn.
 
 **The result** is filled and judged as in `route`: KiCad's DRC may find nothing new, every pad of the net must be joined, and the
-filled copper must keep the distances. Else it ends with 1, and the board is written all the same, to look at. A pad stays
+filled copper must keep the distances. Otherwise it ends with 1, but still writes the board so that you can look at it. A pad stays
 `NOT JOINED` when nothing wide enough gets to it, or no spoke does: move a part or a track, or draw a track to the pad.
 Pieces of copper under 1 mm² and those joined to no pad are left out.
 
 ## Defaults for a project
 A file `creepaware.toml` beside the `creepaware/` folder saves typing the same options every time. Every line is optional, an
-option on the command line goes before it, and paths start at the file's folder:
+option on the command line overrides it, and paths are relative to the file's folder:
 
 ```toml
 [board]
@@ -259,8 +258,8 @@ on a dense board. On Linux up to four grids run at once, as far as the free memo
 with the same result. A grid whose process uses no processor time at all for 10 minutes is started again. One that is only
 slow is never stopped.
 
-**Negotiation:** with `--negotiate` nets may cross at first, and a crowded place gets dearer each round until only one net uses
-it. It takes longer and often completes boards where routing one net at a time doesn't. `--auto` does it by itself.
+**Negotiation:** with `--negotiate` nets may cross at first, and a crowded place costs more each round until only one net uses
+it. It takes longer and often completes boards where routing one net at a time doesn't. `--auto` always does this.
 
 **Other net orders:** nets are routed shortest first, and one that comes too late may find its way blocked. `--tries` routes
 again in up to 8 other orders (`--tries N` for another number) while pads stay open. It keeps the best and prints the options
@@ -324,11 +323,19 @@ approval.
 moving or changing a part helps there.
 
 ## Results
-**Exit codes:** `route` ends with 0 only when every net is complete and nothing new is too close, else with 1. Places that were
-too close before routing are listed as `NOT NEW`; run `check` for a verdict on the whole board. `pour` ends with 0 only when
-every pad of the net is joined and nothing new is wrong, with 1 when something is, and with 2 when the board can't be judged.
-`check` ends with 0 when nothing is too close, 1 when something is or KiCad's DRC finds a fault (`--drc`), and 2 when the board
-can't be judged. A run stopped with Ctrl-C ends with 130. [What a version may change](#what-a-version-may-change) has the full list.
+**Exit codes:**
+
+| Code | `route` | `pour` | `check` |
+|---|---|---|---|
+| 0 | Every net is complete and nothing new is too close | Every pad of the net is joined and nothing new is wrong | Nothing is too close |
+| 1 | Anything else, also a board that can't be judged | A pad isn't joined, or something new is wrong | Something is too close, or KiCad's DRC finds a fault (`--drc`) |
+| 2 | A fault of the tool itself, or a file that can't be written | The same, or the board can't be judged | The same, or the board can't be judged |
+
+- **With `--strict`** all three end with 1 on a warning too.
+- **Ctrl-C** ends any command with 130. A wrong option gives mostly 2, for some of `route` 1.
+- `rules` and `demo` end with 0 when they are done, `report` when the report is written.
+- `route` lists places that were too close before routing as `NOT NEW`; run `check` for a verdict on the whole board. With
+  `route --no-drc` the last checks are left out, so 0 says less.
 
 **`--json FILE`** writes the result for other programs, with a line per field, net and gap:
 
@@ -451,7 +458,13 @@ stop at a board without any creepage rule; with `--no-creepage-rules`, `route` a
 - A pad with an unplated hole counts as metal, even if it is no larger than the hole (KiCad's mounting holes).
 - Copper past the board's edge or in a cut-out is taken as milled away.
 
-**The computer:** KiCad 10 and its Python (3.11 or newer), nothing else. Another KiCad version gives a warning, not an error.
+**The computer:** KiCad 10 and its Python (3.11 or newer), nothing else. KiCad 11 doesn't work: it has no `pcbnew`. An older
+KiCad gives a warning, not an error, and hasn't been tried.
+
+**Boards of other KiCad versions:** copies are written in the format of the KiCad that runs. So KiCad 9 can't open the routed or
+poured copy of its board; your own file stays as it was. KiCad 10 can't read a board saved by KiCad 11; the message says how to
+make a copy that it can.
+
 **Tested on Linux only** so far; elsewhere the commands say so. With a C compiler on Linux or macOS the slowest loops run in C
 (`_internal/sigsearch.c`). Without one the routes are the same, only slower.
 
@@ -463,7 +476,7 @@ only fixes faults or adds something.
 | Part | Kept within a middle number |
 |---|---|
 | Commands and options | Their names and what they do. New ones may come |
-| Exit codes | `route`: 0 every net complete and nothing new too close, else 1. `check`: 0 nothing too close, 1 something is, or with `--drc` KiCad's DRC finds a fault, 2 the board can't be judged. `pour`: 0 every pad joined and nothing new wrong, 1 something is, 2 the board can't be judged. All three: 1 on a warning too with `--strict`. A fault of the tool itself, or a file that can't be written: 2. Stopped with Ctrl-C: 130. `rules`, `demo`: 0 done. `report`: 0 the report is written. With `route --no-drc` the last checks are left out, so 0 says less. A wrong option: mostly 2, for some of `route` 1 |
+| Exit codes | What each one means: see [Results](#results) |
 | `--json` | Field names and meaning. New fields may come, so skip those you don't know. `format` goes up when a field changes its meaning or goes |
 | `creepaware.toml` | Its tables and keys |
 | `creepaware.api` in Python | The names in its `__all__` and the members its docstring lists: names, meaning, order of the parameters. New parameters come last, with a default |
@@ -475,20 +488,3 @@ only fixes faults or adds something.
 - The Python modules in `_internal/`: they are the tool's own parts, no library.
 - That a pass stays a pass: a fix may find a place too close on a board that passed before. **Measure a board again after an
   update.**
-
-## Tests
-The tests are in the repository, not in the zip of a release. `python -m pytest creepaware/tests` runs them all. Tests that need `pcbnew` or a C compiler are skipped without it.
-
-Some tests make boards at random. Each also runs by itself, over as many as you like; the numbers are the first and the last:
-
-| `python -m creepaware.tests.` | What it does |
-|---|---|
-| `test_random_boards 0 200` | Routes boards with parts, cut-outs and every kind of rule the router reads, and lets KiCad's DRC judge them. About 20 minutes per 60 boards on one processor |
-| `test_random_pours 0 100` | Routes such boards, pours ground on them and lets KiCad's DRC judge the result, its creepage check included. About 12 s each |
-| `test_random_gaps 0 500` | Measures boards with the distance check and with a second calculation that shares no code with it |
-| `test_nearest 0 100` | The same for the nearest places of `check BOARD NET NET` and `--distances`, which are farther apart |
-| `test_random_rules 0 200` | Puts pairs of copper under random rules and compares the distance read here with the one KiCad's DRC names. About 2 s each |
-| `test_turned_boards 0 200` | Moves, turns and flips boards and renames their nets: the distances must stay the same. Add a board file of your own at the end to test that |
-| `test_damaged_files 0 200` | Cuts off and scrambles the board, project and rule files: the commands must stop with a message or give a verdict. It lists every damage after which fewer places are too close, for you to judge |
-
-`test_examples.py` routes six of KiCad's own example boards (package `kicad-demos`, or their folder in `KICAD_DEMOS`).

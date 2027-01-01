@@ -55,3 +55,4 @@ def test_the_release_checks_run_every_random_test() -> None:
     assert (checks["first_of"]("0.3.0"), checks["first_of"]("0.3.1")) == (300000, 301000)
     assert max(checks["RANDOM"].values()) < 1000
     assert checks["MISSING"].search("SKIPPED [2] creepaware/tests/test_x.py:3: needs kicad-cli to fill the pour")
+    assert checks["MISSING"].search("SKIPPED [3] creepaware/tests/test_x.py:3: needs pyclipper")
