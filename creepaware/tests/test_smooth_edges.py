@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from creepaware._internal.kicad.shapes import Area
+from creepaware._internal.kicad.convert import given, taken
 from creepaware._internal.pour_shape import smoothed
 from creepaware._internal.smooth_edges import Point, Ring, corners, smooth
 
@@ -133,7 +133,7 @@ def test_random_shapes_only_lose_copper() -> None:
             chains = [raster.Outline(k), *(raster.Hole(k, h) for h in range(raster.HoleCount(k)))]
             old = [[(c.CPoint(n).x, c.CPoint(n).y) for n in range(c.PointCount())] for c in chains]
             before = _poly(pcbnew, old)
-            after = smoothed(Area(before), cell / 1e6, 0.4, ()).raw
+            after = given(smoothed(taken(before), cell / 1e6, 0.4, ()))
             added = pcbnew.SHAPE_POLY_SET(after)
             added.BooleanSubtract(before)
             assert added.Area() < 1e6   # nm2: rounding

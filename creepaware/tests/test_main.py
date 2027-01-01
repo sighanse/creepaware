@@ -110,13 +110,15 @@ def test_the_texts_links_lead_somewhere() -> None:
 def test_no_module_runs_what_python_3_11_lacks(tmp_path: Path) -> None:
     """array.array takes a type in brackets from Python 3.12 only; neither mypy nor ruff tells."""
     code = """if True:
-        import array, importlib, pathlib, sys
+        import array, importlib.util, pathlib, sys
         class Old(array.array):
             __class_getitem__ = None
         array.array = Old
         folder = pathlib.Path(sys.argv[1])
         sys.path.insert(0, str(folder.parent))
         for file in sorted((folder / "_internal").rglob("*.py")):
+            if file.stem == "own_areas" and not importlib.util.find_spec("pyclipper"):
+                continue   # loaded only by who asks for it
             importlib.import_module(".".join(file.relative_to(folder.parent).with_suffix("").parts))
         import creepaware.api"""
     done = subprocess.run([sys.executable, "-c", code, str(FOLDER)], cwd=tmp_path, capture_output=True,

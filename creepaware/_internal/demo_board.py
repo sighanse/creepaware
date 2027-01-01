@@ -19,12 +19,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from creepaware._internal import BESIDE
+from creepaware._internal.areas import rectangle
 from creepaware._internal.errors import BoardError, as_exit
 from creepaware._internal.gap_check import settle
 from creepaware._internal.geometry import nm
 from creepaware._internal.kicad import board as kb
 from creepaware._internal.kicad import writer
-from creepaware._internal.kicad.shapes import rectangle
 
 OUT = BESIDE / "out" / "demo" / "demo.kicad_pcb"
 CORNER = (50.0, 40.0)        # mm, the board's place on the sheet

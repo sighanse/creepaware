@@ -11,13 +11,13 @@ from typing import Any
 
 import pytest
 
+from creepaware._internal import areas, drawings, surface
 from creepaware._internal import board_copper as bc
-from creepaware._internal import drawings, surface
 from creepaware._internal import gap_check as gc
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.errors import BoardError
 from creepaware._internal.kicad import board as kb
-from creepaware._internal.kicad import shapes
+from creepaware._internal.kicad.convert import taken
 
 RULES = """(version 1)
 (rule "mains to the rest" (condition "A.NetClass == 'Mains' && B.NetClass != 'Mains'")
@@ -428,13 +428,17 @@ def test_shortcuts_find_the_same_pieces_as_growing_the_whole_net() -> None:
     rng = random.Random(3)  # noqa: S311 (test data, not a secret)
     mm = 1_000_000
 
-    def copper(boxes: int) -> shapes.Area:
+    def copper(boxes: int) -> areas.Area:
         """Return some boxes of 0.2 to 6 mm on a board of 60 mm."""
         out = []
         for _ in range(boxes):
             x, y = rng.randrange(60 * mm), rng.randrange(60 * mm)
-            out.append(shapes.rectangle(x, y, x + rng.randrange(mm // 5, 6 * mm), y + rng.randrange(mm // 5, 6 * mm)))
-        return shapes.side_by_side(out).merged()
+            out.append(areas.rectangle(x, y, x + rng.randrange(mm // 5, 6 * mm), y + rng.randrange(mm // 5, 6 * mm)))
+        return areas.side_by_side(out).merged()
+
+    def outlines(pieces: list[areas.Area]) -> list[list[list[tuple[float, float]]]]:
+        """Return the edges of every piece, wherever its outline starts and whichever way it goes."""
+        return sorted(sorted(sorted(((x1, y1), (x2, y2))) for x1, y1, x2, y2 in surface.edges(p)) for p in pieces)
     nets = {f"n{i}": {0: copper(boxes)} for i, boxes in enumerate((40, 1, 3, 1, 12, 2))}
     close, met, none = bc.close_pieces(nets), 0, 0
     for a, b in itertools.permutations(nets, 2):
@@ -442,7 +446,7 @@ def test_shortcuts_find_the_same_pieces_as_growing_the_whole_net() -> None:
             one, two = nets[a][0], nets[b][0]
             want = bc.meet(one, two, need).pieces()
             got = close(a, b, 0, need)
-            assert [surface.edges(p) for p in got] == [surface.edges(p) for p in want]
+            assert outlines(got) == outlines(want)
             met, none = met + bool(got), none + (not got)
             for piece in got:
                 low, _at = bc.distance(one, piece, need)
@@ -458,28 +462,28 @@ def test_a_pour_is_not_grown_whole_for_a_small_net(monkeypatch: pytest.MonkeyPat
     pcbnew = pytest.importorskip("pcbnew")
     mm, sizes, grown = 1_000_000, [], bc.grown
 
-    def spot(x: int, y: int) -> shapes.Area:
+    def spot(x: int, y: int) -> areas.Area:
         """Return a piece of copper 2 mm wide."""
         if not round_:
-            return shapes.rectangle(x - mm, y - mm, x + mm, y + mm)
+            return areas.rectangle(x - mm, y - mm, x + mm, y + mm)
         out = pcbnew.SHAPE_POLY_SET()
         pcbnew.PCB_VIA(pcbnew.BOARD()).TransformShapeToPolygon(out, pcbnew.F_Cu, 0, bc.ARC, pcbnew.ERROR_OUTSIDE)
         out.Inflate(mm - out.BBox().GetWidth() // 2, pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, bc.ARC)
         out.Move(pcbnew.VECTOR2I(x, y))
-        return shapes.Area(out)
+        return taken(out)
 
-    def noted(shape: shapes.Area, grow: float) -> shapes.Area:
+    def noted(shape: areas.Area, grow: float) -> areas.Area:
         sizes.append(shape.corners)
         return grown(shape, grow)
 
-    pour = shapes.side_by_side(spot(5 * mm * (k % 20), 5 * mm * (k // 20)) for k in range(400))
+    pour = areas.side_by_side(spot(5 * mm * (k % 20), 5 * mm * (k // 20)) for k in range(400))
     small = spot(47_500_000, 47_500_000)   # in the middle of four of them
     monkeypatch.setattr(bc, "grown", noted)
     close = bc.close_pieces({"pour": {0: pour}, "small": {0: small}})
     assert not close("pour", "small", 0, 0.45)
     assert not close("small", "pour", 0, 0.45)
     assert len(close("small", "pour", 0, 3.0)) == 4
-    near = shapes.side_by_side(close("pour", "small", 0, 3.0))
+    near = areas.side_by_side(close("pour", "small", 0, 3.0))
     assert max(sizes) < pour.corners / 20
     whole = bc.meet(pour, small, 3.0)   # grows it all
     assert near.less(whole).size + whole.less(near).size < 1e-4 * whole.size

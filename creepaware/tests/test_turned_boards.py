@@ -22,6 +22,7 @@ pcbnew = pytest.importorskip("pcbnew")
 from creepaware._internal import board_copper, board_files, gap_check  # noqa: E402 (after the skip)
 from creepaware._internal import kicad_rules as kr  # noqa: E402
 from creepaware._internal.errors import BoardError  # noqa: E402
+from creepaware._internal.kicad.convert import given  # noqa: E402
 from creepaware.tests import random_boards  # noqa: E402
 from creepaware.tests.test_random_gaps import board_of, plan  # noqa: E402
 
@@ -114,7 +115,7 @@ def as_near(copper: board_copper.Copper, nets: frozenset[str], side: str, gap: f
     if not nets <= copper.keys():   # copper without a net, which has another name here
         return False
     layer, spot = (pcbnew.F_Cu if side == "top" else pcbnew.B_Cu), pcbnew.VECTOR2I_MM(*at)
-    far: list[float] = sorted(pcbnew.ToMM(math.sqrt(copper[net][layer].raw.SquaredDistance(spot, False)))
+    far: list[float] = sorted(pcbnew.ToMM(math.sqrt(given(copper[net][layer]).SquaredDistance(spot, False)))
                               for net in nets)
     return far[0] <= NEAR and far[-1] <= gap + 2 * NEAR
 

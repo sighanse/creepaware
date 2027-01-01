@@ -17,8 +17,8 @@ from typing import NamedTuple
 
 from creepaware._internal import board_copper as bc
 from creepaware._internal import surface
+from creepaware._internal.areas import Area
 from creepaware._internal.geometry import nm
-from creepaware._internal.kicad.shapes import Area
 
 STEPS = 16   # between nothing and the distance asked
 Pair = tuple[Area, Area]          # a piece of each of the two

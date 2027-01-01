@@ -2,3 +2,4 @@
 ruff==0.17.8
 mypy==2.5.0
 pytest==9.2.0
+pyclipper==1.4.0   # the geometry on trial (CONTRIBUTING.md)

@@ -67,6 +67,8 @@ def main(argv: list[str]) -> int:
         return 0 if asked else 2
     try:
         command = importlib.import_module(f"creepaware._internal.{COMMANDS[argv[0]][0]}").main
+        if said := importlib.import_module("creepaware._internal.areas").note():
+            print(said, file=sys.stderr)
         with importlib.import_module("creepaware._internal.progress").shown():
             return int(command(argv[1:]))
     except SystemExit as e:   # a BoardError has left its report already
@@ -89,6 +91,10 @@ def main(argv: list[str]) -> int:
         if isinstance(e, ModuleNotFoundError) and e.name == "pcbnew":
             print(f"this Python ({sys.executable}) has no pcbnew, KiCad's own module. Run creepaware with the Python "
                   "that KiCad 10 uses: there, python -c 'import pcbnew' says nothing", file=sys.stderr)
+            return 2
+        if isinstance(e, importlib.import_module("creepaware._internal.errors").BoardError):   # while loading
+            _stopped(str(e))
+            print(e, file=sys.stderr)
             return 2
         _stopped(f"a fault of creepaware itself: {type(e).__name__}: {e}")
         traceback.print_exc()

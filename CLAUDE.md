@@ -11,7 +11,8 @@ For people the same rules are in `CONTRIBUTING.md`; options and limits are in `M
 - Don't write that a board is safe or approved: a pass means that nothing that was measured is too close.
 
 ## Code
-- Python 3.11 or newer, standard library and KiCad's `pcbnew` only. Files are read and written as UTF-8, said explicitly.
+- Python 3.11 or newer, standard library and KiCad's `pcbnew` only, and `pyclipper` only when asked for
+  (`CONTRIBUTING.md`). Files are read and written as UTF-8, said explicitly.
 - Other programs use `api.py`; everything else goes into `_internal/`. What a version may change is in `MANUAL.md`.
 - `sigsearch.c` and its Python twin give the same routes. Change both, and let `test_sigsearch.py` compare them.
 - Lengths are mm in our own code, whole nanometres in `pcbnew`. Places shown to users are KiCad's page coordinates.

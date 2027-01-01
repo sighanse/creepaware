@@ -39,11 +39,13 @@ def test_no_other_module_uses_pcbnew() -> None:
 def test_every_module_loads_without_kicad() -> None:
     """Help, options and rules are of use without a board; GitHub's checks have no KiCad either."""
     code = """if True:
-        import importlib, pathlib, sys
+        import importlib.util, pathlib, sys
         sys.modules["pcbnew"] = None   # as if it were not installed
         folder = pathlib.Path(sys.argv[1])
         sys.path.insert(0, str(folder.parent))
         for file in sorted((folder / "_internal").rglob("*.py")):
+            if file.stem == "own_areas" and not importlib.util.find_spec("pyclipper"):
+                continue   # loaded only by who asks for it
             importlib.import_module(".".join(file.relative_to(folder.parent).with_suffix("").parts))
         import creepaware.api"""
     done = subprocess.run([sys.executable, "-c", code, str(PACKAGE)], capture_output=True, encoding="utf-8",

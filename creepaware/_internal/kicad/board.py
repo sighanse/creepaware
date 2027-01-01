@@ -9,9 +9,9 @@ import functools
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, TypeVar
 
-from creepaware._internal.kicad import shapes
+from creepaware._internal.areas import FINE, Area, Bounds, rectangle, side_by_side
+from creepaware._internal.kicad.convert import given, taken
 from creepaware._internal.kicad.module import pcbnew
-from creepaware._internal.kicad.shapes import FINE, Area, Bounds
 
 TOP, BOTTOM = LAYERS = (0, 2)     # KiCad's numbers of the outer copper layers
 MASKS = (1, 3)                    # and of the solder mask on them
@@ -76,11 +76,11 @@ class Item:
         out = pcbnew.SHAPE_POLY_SET()
         self.raw.TransformShapeToPolygon(out, layer, grow, error,
                                          pcbnew.ERROR_INSIDE if inside else pcbnew.ERROR_OUTSIDE)
-        return Area(out)
+        return taken(out)
 
     def touches(self, area: Area, layer: int, within: int = 0) -> bool:
         """Return True if an area comes upon its true shape on a layer, or nearer to it than within."""
-        return bool(area.raw.Collide(self.raw.GetEffectiveShape(layer), within))
+        return bool(given(area).Collide(self.raw.GetEffectiveShape(layer), within))
 
 
 class Drilled(Item):
@@ -147,7 +147,7 @@ class Pad(Drilled):
         """Return its hole, larger by grow."""
         out = pcbnew.SHAPE_POLY_SET()
         self.raw.TransformHoleToPolygon(out, grow, error, pcbnew.ERROR_INSIDE if inside else pcbnew.ERROR_OUTSIDE)
-        return Area(out)
+        return taken(out)
 
     def form(self, layer: int) -> str:
         """Return how its copper is drawn: circle, oval, rect, rounded (or chamfered), or other."""
@@ -167,7 +167,7 @@ class Pad(Drilled):
 
     def true_outline(self, layer: int) -> Area:
         """Return KiCad's own outline of its copper, never smaller than that."""
-        return Area(pcbnew.SHAPE_POLY_SET(self.raw.GetEffectivePolygon(layer, pcbnew.ERROR_OUTSIDE)))
+        return taken(pcbnew.SHAPE_POLY_SET(self.raw.GetEffectivePolygon(layer, pcbnew.ERROR_OUTSIDE)))
 
     def middle(self, layer: int) -> Place:
         """Return the middle of its copper, which may lie beside its hole."""
@@ -311,7 +311,7 @@ class Zone(Item):
     @functools.cached_property
     def outline(self) -> Area:
         """Return it as drawn, before it is filled."""
-        return Area(pcbnew.SHAPE_POLY_SET(self.raw.Outline()))
+        return taken(pcbnew.SHAPE_POLY_SET(self.raw.Outline()))
 
     def filled(self, layer: int) -> bool:
         """Return True if it has copper on a layer: KiCad says "has fills" of an emptied zone too."""
@@ -320,7 +320,7 @@ class Zone(Item):
     def fill(self, layer: int) -> Area:
         """Return its copper on a layer as it was last filled; nothing when it never was."""
         if layer not in self._fills:
-            self._fills[layer] = (Area(pcbnew.SHAPE_POLY_SET(self.raw.GetFilledPolysList(layer))) if self.filled(layer)
+            self._fills[layer] = (taken(pcbnew.SHAPE_POLY_SET(self.raw.GetFilledPolysList(layer))) if self.filled(layer)
                                   else Area())
         return self._fills[layer]
 
@@ -375,11 +375,11 @@ class Drawn(Item):
         out = self.copper(layer).merged()
         if not out:   # a dimension or a table: KiCad gives no outline, so the box round it
             box = self.raw.GetBoundingBox()
-            out = shapes.rectangle(box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom())
+            out = rectangle(box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom())
         if isinstance(self.raw, (pcbnew.PCB_TEXTBOX, pcbnew.PCB_DIMENSION_BASE)):
             text = pcbnew.SHAPE_POLY_SET()
             self.raw.TransformTextToPolySet(text, 0, FINE, pcbnew.ERROR_OUTSIDE)
-            out = shapes.side_by_side((out, Area(text)))
+            out = side_by_side((out, taken(text)))
         if isinstance(self.raw, pcbnew.EDA_TEXT) and (more := self._past_outline()):
             out = out.grown(more, sharp=True)
         return out.merged()   # an empty text has no box: nothing is left
@@ -537,7 +537,7 @@ def area_of(board: Any, holes: bool) -> tuple[Area, bool]:
     """Return a board's area without its cut-outs, and if its outline is closed. holes: unplated ones are out too."""
     out = pcbnew.SHAPE_POLY_SET()
     closed = board.GetBoardPolygonOutlines(out, False, None, False, holes)
-    return Area(out), bool(closed)
+    return taken(out), bool(closed)
 
 
 def edges_box(board: Any) -> Bounds:

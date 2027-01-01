@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from creepaware._internal.areas import Area
 from creepaware._internal.geometry import Pt, nm
 from creepaware._internal.kicad.board import LAYERS
+from creepaware._internal.kicad.convert import given
 from creepaware._internal.kicad.module import pcbnew
-from creepaware._internal.kicad.shapes import Area
 
 
 def _at(at: Pt) -> Any:
@@ -42,7 +43,7 @@ def add_zone(board: Any, net: str, side: int, outline: Area, name: str) -> Any:
     """Add a zone with KiCad's own settings, not filled; return KiCad's object."""
     zone = pcbnew.ZONE(board)
     zone.SetLayer(LAYERS[side])
-    zone.Outline().BooleanAdd(outline.raw)
+    zone.Outline().BooleanAdd(given(outline))
     zone.SetZoneName(name)
     _put(board, zone, net)
     return zone

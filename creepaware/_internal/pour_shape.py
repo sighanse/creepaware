@@ -9,8 +9,8 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 
+from creepaware._internal.areas import Area, piece_of, polygon, rectangle, side_by_side
 from creepaware._internal.geometry import Capsule, Circle, Polygon, Pt, Shape, nm
-from creepaware._internal.kicad.shapes import Area, piece_of, polygon, rectangle, side_by_side
 from creepaware._internal.pour_plan import grown, runs
 from creepaware._internal.sigroute import Router
 from creepaware._internal.smooth_edges import Circle as Whole

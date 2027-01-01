@@ -22,9 +22,9 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+from creepaware._internal.areas import Area, polygon, rectangle
 from creepaware._internal.geometry import Edge, mm, nm
 from creepaware._internal.kicad import board as kb
-from creepaware._internal.kicad.shapes import Area, polygon, rectangle
 from creepaware._internal.slots import nearest
 
 EASE = 5000          # nm, a line may graze a cut-out by this much: corners lie on its outline

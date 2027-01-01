@@ -24,9 +24,9 @@ from typing import Any
 from creepaware._internal import board_copper as bc
 from creepaware._internal import close_places, surface
 from creepaware._internal import kicad_rules as kr
+from creepaware._internal.areas import Area
 from creepaware._internal.geometry import mm, nm
 from creepaware._internal.kicad import board as kb
-from creepaware._internal.kicad.shapes import Area
 
 SAME = 0.05   # mm, two places of the same nets this near are one, met under two kinds of copper
 Name = tuple[str, str]                # net as board_copper names it, and the part's reference where a rule names one
