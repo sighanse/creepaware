@@ -11,6 +11,7 @@ pcbnew = pytest.importorskip("pcbnew")
 
 from creepaware._internal import gap_check, thermal_spokes  # noqa: E402 (after the skip)
 from creepaware._internal import kicad_rules as kr  # noqa: E402
+from creepaware._internal.board_files import load_board  # noqa: E402
 from creepaware._internal.kicad import board as kb  # noqa: E402
 from creepaware._internal.thermal_spokes import Joint  # noqa: E402
 
@@ -150,6 +151,52 @@ def test_where_the_spokes_sizes_come_from() -> None:
     assert thermal_spokes.relief(pad, zone, book(RULES), "F.Cu") == (0.6, 1.0)
     raw.SetLocalThermalSpokeWidthOverride(pcbnew.FromMM(0.8))
     assert thermal_spokes.relief(pad, zone, book(RULES), "F.Cu") == (0.6, 0.8)
+
+
+SHAPES = {
+    "circle": (pcbnew.PAD_SHAPE_CIRCLE, 2.0, 0.0), "circle beside its hole": (pcbnew.PAD_SHAPE_CIRCLE, 2.0, 0.3),
+    "oval": (pcbnew.PAD_SHAPE_OVAL, 2.6, 0.0), "round oval": (pcbnew.PAD_SHAPE_OVAL, 2.0, 0.0),
+    "rectangle": (pcbnew.PAD_SHAPE_RECT, 2.6, 0.0), "rounded": (pcbnew.PAD_SHAPE_ROUNDRECT, 2.6, 0.0),
+    "trapezoid": (pcbnew.PAD_SHAPE_TRAPEZOID, 2.6, 0.0), "chamfered": (pcbnew.PAD_SHAPE_CHAMFERED_RECT, 2.6, 0.0)}
+
+
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="needs kicad-cli to fill the zone")
+def test_spokes_point_where_kicad_draws_them(tmp_path: Path) -> None:
+    """For every shape of pad, turned and on either side, each bar at the pad's angle lies on a spoke KiCad drew."""
+    board = pad_in_zone(0)
+    first, zone = next(iter(board.GetFootprints())), next(iter(board.Zones()))
+    cases = [(name, turn, flip, angle) for name in SHAPES for turn in (0, 30, 270) for flip in (False, True)
+             for angle in (7.5, 60.0)]
+    for k, (name, turn, flip, angle) in enumerate(cases):
+        part = first.Duplicate(False).Cast()
+        part.SetReference(f"U{k}")
+        pad = next(iter(part.Pads()))
+        shape, high, beside = SHAPES[name]
+        pad.SetShape(shape)
+        pad.SetSize(pcbnew.VECTOR2I_MM(2.0, high))
+        pad.SetOffset(pcbnew.F_Cu, pcbnew.VECTOR2I_MM(beside, 0))
+        pad.SetThermalSpokeAngleDegrees(angle)
+        part.SetPosition(pcbnew.VECTOR2I_MM(8 * (k % 12), 8 * (k // 12)))
+        part.SetOrientationDegrees(turn)
+        if flip:
+            part.Flip(part.GetPosition(), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+        board.Add(part)
+    board.Delete(first)
+    outline = pcbnew.SHAPE_POLY_SET()
+    outline.NewOutline()
+    for x, y in ((-5, -5), (93, -5), (93, 8 * (len(cases) // 12) + 5), (-5, 8 * (len(cases) // 12) + 5)):
+        outline.Append(pcbnew.FromMM(x), pcbnew.FromMM(y))
+    zone.Outline().RemoveAllContours()
+    zone.Outline().BooleanAdd(outline)
+    pcb = tmp_path / "shapes.kicad_pcb"
+    pcbnew.SaveBoard(str(pcb), board)
+    gap_check.fill(pcb, joints=True)
+    filled = load_board(pcb)
+    pads = {pad.id: pad for pad in kb.pads(filled)}
+    wrong = [cases[int(pad.ref[1:])] for _key, pad, layer, zones in thermal_spokes.in_pour(filled, "GND", pads)
+             if thermal_spokes.missing(pad, layer, zones, book(), "F.Cu")]
+    assert len(pads) == len(cases)
+    assert wrong == []
 
 
 def two_parts(folder: Path) -> tuple[Path, list[str]]:

@@ -8,8 +8,9 @@
 KiCad fills a zone to the clearance, not to the creepage. So this draws the zones themselves no nearer to other copper
 than the rules ask, along the surface too: on both sides, round everything on the board and the outlines of the other
 nets' zones (pour_plan.py, pour_draw.py). Stitching vias join the sides. Each pad's thermal spokes are turned to where
-most of them reach the pour (thermal_spokes.py). The copy is filled, and KiCad's DRC and the distance check judge it
-(final_checks.py). Exit 0 only when the pour joins every pad of the net and nothing new is too close.
+most of them reach the pour (thermal_spokes.py), and what takes the missing ones is named (few_spokes.py).
+The copy is filled, and KiCad's DRC and the distance check judge it (final_checks.py). Exit 0 only when the pour joins
+every pad of the net and nothing new is too close.
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from creepaware._internal.board_files import check_out, copy_rules, default_out,
 from creepaware._internal.board_model import Board, islands
 from creepaware._internal.board_reader import outline_rings, read_board, reserved
 from creepaware._internal.errors import BoardError, as_exit
+from creepaware._internal.few_spokes import Few, few_spokes
 from creepaware._internal.final_checks import Distances, Drc, against, drc, open_nets
 from creepaware._internal.kicad import board as kb
 from creepaware._internal.net_choice import PLANE_TRACK, find, find_planes
@@ -39,7 +41,7 @@ from creepaware._internal.route_runs import RUN_BYTES, memory
 from creepaware._internal.router_rules import BoardRules
 from creepaware._internal.router_settings import Settings
 from creepaware._internal.sigroute import Router
-from creepaware._internal.thermal_spokes import fill
+from creepaware._internal.thermal_spokes import FULL, fill
 from creepaware._internal.tries import free_memory
 
 CELL = 0.2          # mm
@@ -155,6 +157,7 @@ class Judged:
     apart: list[dict[str, Any]]    # what KiCad finds not joined to the net's other pads
     far: Distances
     turned: dict[str, float]       # pads with other spokes than before, degrees
+    few: list[Few]                 # pads that got fewer spokes than KiCad draws, and why
 
 
 def fill_and_judge(board: Any, net: str, loose: dict[str, int], book: kr.RuleBook, args: argparse.Namespace) -> Judged:
@@ -167,6 +170,7 @@ def fill_and_judge(board: Any, net: str, loose: dict[str, int], book: kr.RuleBoo
         old = gap_check.settle(before)
         new, turned = fill(work, net, book)
         apart = open_nets(new, work, {net}, loose).get(net, [])
+        few = few_spokes(load_board(work), net, book, args.width + args.cell)
         start = load_board(args.pcb)
         far = distances(start, work, book, args)
         creepage = bool(gap_check.beyond_nets(book, start, small=True))   # what distances() leaves to KiCad
@@ -175,7 +179,7 @@ def fill_and_judge(board: Any, net: str, loose: dict[str, int], book: kr.RuleBoo
         args.out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(work, fresh(args.out))
         copy_rules(args.pcb, args.out)
-    return Judged(Drc.between(old, new, creepage=creepage), apart, far, turned)
+    return Judged(Drc.between(old, new, creepage=creepage), apart, far, turned, few)
 
 
 def verdict(judged: Judged, net: str, own_stay: bool, strict: bool) -> list[str]:
@@ -184,6 +188,11 @@ def verdict(judged: Judged, net: str, own_stay: bool, strict: bool) -> list[str]
     if judged.turned:
         print("thermal spokes turned: " + ", ".join(f"{pad} to {angle:g} deg"
                                                     for pad, angle in sorted(judged.turned.items())))
+    if judged.few:
+        print(f"pads with fewer than {FULL} whole thermal spokes: {len(judged.few)}")
+        print("\n".join(f"  {few}" for few in judged.few[:PLACES]))
+        if len(judged.few) > PLACES:
+            print(f"  and {len(judged.few) - PLACES} more; --json has all")
     kicad.tell()
     print(f"NOT JOINED: {net}, {len(judged.apart)} missing: {missing(judged.apart)}" if judged.apart
           else f"every pad of {net} is joined")
@@ -232,7 +241,8 @@ def main(argv: list[str] | None = None) -> int:
     failed = verdict(judged, net, bool(own) and not args.replace, args.strict)
     json_report.write(args.json, "pour_board", args.pcb, failed, {
         "out": args.out.name, "net": net, "zones": zones, "stitching_vias": len(planned.vias),
-        "zones_taken_off": len(own) if args.replace else 0, "spokes_turned": judged.turned, "not_joined": judged.apart,
+        "zones_taken_off": len(own) if args.replace else 0, "spokes_turned": judged.turned,
+        "few_spokes": [few.data() for few in judged.few], "not_joined": judged.apart,
         "cell_mm": args.cell, "pollution_degree": args.degree, "warnings": notices.told(),
         "drc": judged.kicad.data(), "distances": judged.far.data()})
     return 1 if failed else 0

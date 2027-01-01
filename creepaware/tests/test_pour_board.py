@@ -46,7 +46,8 @@ def run(board: Path, out: Path, *more: str) -> tuple[int, dict[str, Any]]:
     return code, json.loads(report.read_text(encoding="utf-8"))
 
 
-def test_the_pour_keeps_what_kicads_own_fill_does_not(routed: Path, tmp_path: Path) -> None:
+def test_the_pour_keeps_what_kicads_own_fill_does_not(routed: Path, tmp_path: Path,
+                                                      capsys: pytest.CaptureFixture[str]) -> None:
     """With --replace nothing is too close, by the check and by KiCad; without it the old zone still is."""
     before = routed.read_bytes()
     code, report = run(routed, tmp_path / "poured.kicad_pcb", "--replace")
@@ -54,6 +55,9 @@ def test_the_pour_keeps_what_kicads_own_fill_does_not(routed: Path, tmp_path: Pa
     assert report["ok"]
     assert report["zones_taken_off"] == 2
     assert report["stitching_vias"] > 50
+    few = [f"{f['pad']} {f['side']}: {f['spokes']} of 4" for f in report["few_spokes"]]
+    assert f"fewer than 4 whole thermal spokes: {len(few)}\n" in (said := capsys.readouterr().out)
+    assert all(line in said for line in few)
     assert routed.read_bytes() == before
     assert check_board.main([str(tmp_path / "poured.kicad_pcb")]) == 0
     found = final_checks.violations(final_checks.drc(tmp_path / "poured.kicad_pcb", tmp_path / "drc.json"))

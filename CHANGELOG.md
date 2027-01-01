@@ -15,12 +15,19 @@ that is too close.
   `--no-tidy` leaves it out.
 - `route --edge-room` keeps tracks off the board's edge where another way isn't much longer, so that a ground pour can run along
   it.
+- `pour` lists the pads that have fewer than four thermal spokes, and what is in the way of each missing one: a track, the next pad,
+  the board's edge. The JSON report has them under `few_spokes`.
 - The manual starts with recipes for common tasks. The README shows what `check` finds, and sorts the commands by what you want to
   do.
 
 ### Changed
 - The text on the screen says "required" where it said "asked", such as `6.4 mm required`; so does the file of `--distances`. The
   JSON report is as before. A program should read that, not the text.
+- `route` is a little faster on boards with slots or creepage round the board's edge; the routes are the same.
+
+### Fixed
+- `pour` picks the right angle for the thermal spokes of pads that aren't round. KiCad turns those the other way, so such a pad could
+  end up with a spoke fewer than possible. The spokes were counted right, so this never gave a wrong pass.
 
 ## [0.3.1] - 2027-01-01
 **Needs KiCad 10.** KiCad 11 no longer has the Python module that creepaware is built on.

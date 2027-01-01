@@ -204,12 +204,15 @@ class Walls:
             ends |= seen
         found: dict[int, float] = {}
         keys = sorted(starts)
-        places, wide = [ring.middles[k][0] for k in keys], far + 2 * STEP   # a start farther off makes the way too long
+        places = [ring.middles[k][0] for k in keys]
         for i in ends:
             here = ring.middles[i][0]
+            k = keys[min(bisect_left(keys, i), len(keys) - 1)]   # a near one: few of the others can be better
+            best = min(reach, starts[k] + math.hypot(self.thick, self._between(ring, k, i)))
+            wide = math.sqrt(max((best - least) ** 2 - self.thick ** 2, 0.0)) + 2 * STEP   # farther off is no better
             best = min((starts[k] + math.hypot(self.thick, self._between(ring, k, i))
                         for at in (here - ring.long, here, here + ring.long)   # the wall is closed
-                        for k in keys[bisect_left(places, at - wide):bisect_left(places, at + wide)]), default=math.inf)
+                        for k in keys[bisect_left(places, at - wide):bisect_left(places, at + wide)]), default=best)
             if best < reach:
                 found[i] = best
         return self._by_face(ring, found)
@@ -221,13 +224,19 @@ class Walls:
         x0, y0, x1, y1 = (pick(at[axis] for at in best_first) + side * far
                           for pick, side in ((min, -1), (max, 1)) for axis in (1, 2))
         found: dict[int, float] = {}
+        keys = sorted(starts)
         for i, (x, y) in enumerate(ring.spots):
             if not (x0 < x < x1 and y0 < y < y1):
                 continue
-            best, half = reach, ring.middles[i][1]
+            half = ring.middles[i][1]
+            k = keys[min(bisect_left(keys, i), len(keys) - 1)]   # a near one: few of the others can be better
+            apart = max(math.dist((x, y), ring.spots[k]) - half - ring.middles[k][1], 0.0)
+            best = min(reach, starts[k] + math.hypot(self.thick, apart))
             for start, xk, yk, half_k in best_first:
                 if start + self.thick >= best:
                     break
+                if abs(x - xk) - STEP > (room := best - start) or abs(y - yk) - STEP > room:
+                    continue
                 apart = max(math.hypot(x - xk, y - yk) - half - half_k, 0.0)
                 best = min(best, start + math.hypot(self.thick, apart))
             if best < reach:
