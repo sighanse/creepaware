@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import operator
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
@@ -13,6 +14,7 @@ from creepaware._internal.net_choice import Wanted
 from creepaware._internal.router_rules import BoardRules
 from creepaware._internal.router_settings import Settings
 from creepaware._internal.sigroute import Router
+from creepaware._internal.tidy import Tidy
 
 PLANE_LIST = 8   # islands plane_report names; the rest are counted
 
@@ -42,7 +44,8 @@ def attempt(model: Board, rules: BoardRules, want: Wanted, settings: Settings, r
             log: Callable[[str], None] | None = None) -> Attempt:
     """Route the nets wanted once; where a net of want.necks stays open, once more with those nets thin.
 
-    The better result is kept. The thin tracks get their full width back wherever it fits (necks.widen).
+    The better result is kept and, unless settings.tidy is off, tidied. Thin tracks then get their full width back
+    wherever it fits (necks.widen).
     """
     def run(use: Rules) -> Attempt:
         router = Router(model, use, settings, log=log)
@@ -52,13 +55,23 @@ def attempt(model: Board, rules: BoardRules, want: Wanted, settings: Settings, r
             router.run(want.nets)
         return Attempt(router, want.planes)
 
+    def neat(made: Attempt) -> Attempt:
+        """Tidy a run, without what would leave more pads open or cut the pour of a plane into more pieces."""
+        def harm() -> tuple[int, int]:
+            return sum(made.part.values()), sum(len(made.router.plane_islands(net)) for net in want.planes)
+
+        if settings.tidy:
+            before = harm()
+            Tidy(made.router, want.nets).run(lambda: all(map(operator.le, harm(), before)))
+        return made
+
     first = run(rules)
     if tight := {n: w for n, w in want.necks.items() if n in first.part}:
         second = run(Necked(rules, tight))
         if sum(second.part.values()) < sum(first.part.values()):
-            second.thin = widen(second.router, rules, tight)
+            second.thin = widen(neat(second).router, rules, tight)
             return second
-    return first
+    return neat(first)
 
 
 def unfinished(part: dict[str, int], planes: dict[str, list[list[int]]]) -> list[str]:

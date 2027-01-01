@@ -203,10 +203,12 @@ class Fill:
 
     def cells(self, idxs: Iterable[int], n: int) -> int:
         """Return the bit mask of a few cells of an n-cell layer."""
-        marks = bytearray(n)
+        marks = bytearray(n // self.nx * self.stride // 8 + 1)
         for i in idxs:
-            marks[i] = 1
-        return self.bits(bytes(marks))
+            row, column = divmod(i, self.nx)
+            at = row * self.stride + column   # as bits() has it: each row ends with an empty cell
+            marks[at >> 3] |= 1 << (at & 7)
+        return int.from_bytes(marks, "little")
 
     def reach(self, start: Sequence[int], goal: Sequence[int] = (0, 0)) -> list[int]:
         """Return the cells per layer reached from start (its own cells need not be free), or stop at goal."""

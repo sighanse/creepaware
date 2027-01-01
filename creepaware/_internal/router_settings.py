@@ -33,6 +33,7 @@ class Settings:
     start_tries: int = 3         # pads route_net tries as a net's start when the first joins nothing (walled in)
     rip_max: int = 3             # nets ripped at once for one failing net
     rips_per_net: int = 2        # times one net may be ripped
+    tidy: bool = True            # whether a finished run is tidied (tidy.py)
     order: int = 0               # 0: nets with the shortest span first; any other number: another order, see stretch()
 
     def __post_init__(self) -> None:

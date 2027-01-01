@@ -69,6 +69,7 @@ class BlockedCells:
         self._island_cells: dict[tuple[int, str], dict[int, list[int]]] = {}   # see ends()
         self._tht: dict[str, set[int]] = {}   # see tht_cells
         self._no_pour: dict[int, Obstacle] = {}   # areas without pours (index) as keep-outs, see pour_cells
+        self._pour_fixed: dict[tuple[str, int], list[array[int]]] = {}   # what blocks a pour of a net, see pour_cells
         self._kinds: tuple[int, list[Obstacle], list[Obstacle]] | None = None   # see _key
         self._route_gaps: dict[tuple[str, str, str], tuple[Keep, Keep, Apart | None]] = {}   # see _gaps
 
@@ -298,10 +299,13 @@ class BlockedCells:
         prof, nid = self.profile(net), self.net_id[net]
         tracks, vias = self._open(prof, nid)
         if any(ob.kind in {"no_tracks", "no_pour"} for ob in self.board.obstacles):
-            fixed = [blank(self.grid.n) for _ in LAYERS]
-            for ob in self._off_pour():
-                self._mark_tracks(fixed, prof.rep, ob)
-            tracks = [cells_equal(f, FREE) | cells_equal(f, nid) for f in fixed]
+            key = prof.rep, len(self.board.obstacles)   # only a stub adds to them
+            if key not in self._pour_fixed:
+                fixed = [blank(self.grid.n) for _ in LAYERS]
+                for ob in self._off_pour():
+                    self._mark_tracks(fixed, prof.rep, ob)
+                self._pour_fixed[key] = fixed
+            tracks = [cells_equal(f, FREE) | cells_equal(f, nid) for f in self._pour_fixed[key]]
         return self._cells(net, (tracks, vias))
 
     def _off_pour(self) -> Iterator[Obstacle]:

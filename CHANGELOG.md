@@ -10,6 +10,9 @@ that is too close.
 ### Added
 - `check --mark FILE.kicad_pcb` writes a copy of the board for KiCad, with each place that is too close marked: its number, a
   circle as large as the distance required, the measured way, and a list beside the board.
+- `route` tidies its tracks at the end: fewer vias and bends, no small steps, and straight ends into the pads. On the board it
+  was made for, 14 of 191 vias and a third of the bends went. Every distance is kept as before. A run takes longer;
+  `--no-tidy` leaves it out.
 - The manual starts with recipes for common tasks. The README shows what `check` finds, and sorts the commands by what you want to
   do.
 
