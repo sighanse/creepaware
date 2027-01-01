@@ -92,7 +92,7 @@ def ask(book: kr.RuleBook, a: str, b: str, parts: Mapping[str, Collection[str]] 
     fits += [(k, "pads of " + ", ".join(found)) for k, found in named.items()]
 
     along_from = next((f"rule '{book.rules[k].name}'" for k in sorted(where)
-                       if book.rules[k].mins.get("creepage") == creepage), "no rule asks any")
+                       if book.rules[k].mins.get("creepage") == creepage), "no rule requires any")
     return Asked(clearance, air_from.removeprefix("clearance "), creepage, along_from,
                  tuple(Fit(book.rules[k].name, kind, mm, what) for k, what in sorted(fits)
                        for kind, mm in book.rules[k].mins.items() if kind in WHAT))
@@ -151,7 +151,7 @@ def pair_lines(book: kr.RuleBook, a: str, b: str, got: Asked) -> list[str]:
         out += [f"  '{f.rule}': {f.kind} {f.mm:g} mm" + (f", only {f.where}" if f.where else "") for f in got.fits]
     for kind in WHAT:
         if len({f.mm for f in got.fits if f.kind == kind and not f.where.startswith("pads of ")}) > 1:
-            out.append(f"  several ask a {kind}: " + (
+            out.append(f"  several require a {kind}: " + (
                 "the last that fits copper decides, as in KiCad" if kind == "clearance" else
                 "the largest counts here, KiCad takes the last that fits"))
     if got.creepage < gap_check.TINY and got.clearance < gap_check.LEAST:
@@ -206,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{along}, clearance {got.clearance:g} mm "
                   f"({got.clearance_from}): {len(pairs)} net pairs, as {' / '.join(pairs[0])}")
         print("every other pair keeps the clearance of its net classes" if shown else
-              "no custom rule asks a distance between two nets: every pair keeps the clearance of its net classes")
+              "no custom rule requires a distance between two nets: every pair keeps the clearance of its net classes")
         unused = [r.name for r in book.rules if WHAT.keys() & r.mins.keys()
                   and not any(f.rule == r.name for got, _ in shown for f in got.fits)]
         if unused:

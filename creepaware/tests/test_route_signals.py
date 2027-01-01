@@ -68,7 +68,7 @@ def test_grid_step_must_be_in_range(bad: str) -> None:
 def test_out_may_not_overwrite_the_reserve_board() -> None:
     """--out naming the --reserve board (the planned pours) is refused before anything is read."""
     out = str(OUT_DIR / "plan.kicad_pcb")
-    with pytest.raises(SystemExit, match="--reserve"):
+    with pytest.raises(SystemExit, match=r"plan\.kicad_pcb of an input board"):
         main(["--pcb", "x.kicad_pcb", "--out", out, "--reserve", out])
 
 
@@ -682,7 +682,7 @@ def test_neck_option(capsys: pytest.CaptureFixture[str]) -> None:
     said = capsys.readouterr().err
     assert "no thinner than its own" in said
     assert "'Q' matches no net" in said
-    with pytest.raises(SystemExit, match=r"V1=0\.1: the board or a rule asks 0\.2 mm"):
+    with pytest.raises(SystemExit, match=r"V1=0\.1: the board or a rule requires 0\.2 mm"):
         neck_widths([("V1", 0.1)], ["V1"], rules)
 
 

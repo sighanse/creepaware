@@ -287,7 +287,7 @@ def notes(book: kr.RuleBook, board: Any, idle: Sequence[str]) -> list[str]:
         out.append(f"no copper of this board fits {', '.join(map(repr, idle))}: is a net, class or part in it "
                    "misspelt?")
     if small := beyond_nets(book, board, small=True):
-        out.append(f"a creepage rule asks more of a part than of its nets: {'; '.join(small[:MOST_NAMED])}. Under "
+        out.append(f"a creepage rule requires more of a part than of its nets: {'; '.join(small[:MOST_NAMED])}. Under "
                    f"{LEAST:g} mm that is not measured here: KiCad's DRC judges it, on pours too if they are filled")
     if cones := sorted({p.ref for p in kb.pads(board) if not p.plated and p.widest_hole > max(p.drill)}):
         out.append(f"the countersunk or stepped holes of {', '.join(cones)} are measured as straight ones: the way "
@@ -338,7 +338,7 @@ class Ruler:
         zones: see copper_of(). degree: pollution degree.
         """
         if missed := beyond_nets(book, board):
-            raise BoardError("a rule asks more of a part than of its nets, not measured here: "
+            raise BoardError("a rule requires more of a part than of its nets, not measured here: "
                              + "; ".join(missed[:MOST_NAMED]))
         if book.edge_plating:
             raise BoardError("the board's edge is plated (board setup): that copper is in no drawing, so it can't be "

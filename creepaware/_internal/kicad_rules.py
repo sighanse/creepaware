@@ -962,7 +962,7 @@ def parse_rules(text: str, warnings: list[str] | None = None) -> list[Rule]:
                     key = "clearance" if kind == "physical_clearance" else kind
                     limits = {v[0]: v for v in values if isinstance(v, list) and v}
                     if not limits:
-                        warn.append(f"rule {name!r}: {kind} is given no distance or size, so it asks nothing")
+                        warn.append(f"rule {name!r}: {kind} is given no distance or size, so it requires nothing")
                     if "min" in limits:
                         try:
                             mins[key] = max(mins.get(key, 0.0), _mm(_one(limits["min"])))   # repeated: the larger

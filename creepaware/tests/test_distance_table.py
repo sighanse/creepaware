@@ -34,7 +34,7 @@ def test_the_record_holds_every_place_and_its_limits(tmp_path: Path) -> None:
             Row(gc.CREEPAGE, ("Default", "Rail"), 4.0, "rail", 2, place("HOT")),
             Row(gc.CLEARANCE, ("Default", "Mains"), 5.0, "mains", 3, None)]
     got = write(tmp_path, rows, [close, place(part="C1", gap=3.0)], "(version 1) # mine", "a rule fits nothing")
-    assert "**1 place(s) closer than the board's own rules ask.**" in got
+    assert "**1 place(s) closer than the board's own rules require.**" in got
     assert "| Default / Mains | 6.4 | 4.00 **too close** | LINE / GND | top (10.0, 20.0) | 3 | mains |" in got
     assert "| Default / Rail | 4 | 6.51 | HOT / GND |" in got
     assert "| Default / Mains | 5 | more than 10 |" in got
@@ -50,7 +50,7 @@ def test_the_record_holds_every_place_and_its_limits(tmp_path: Path) -> None:
 def test_without_rows_it_says_so(tmp_path: Path) -> None:
     """An empty table would read as a slip."""
     got = write(tmp_path, [], [])
-    assert got.count("No rule asks any.") == 2
+    assert got.count("No rule requires any.") == 2
     assert "**0 place(s) closer" in got
 
 

@@ -697,7 +697,7 @@ def test_what_a_part_draws_keeps_the_check_from_judging_its_own_rule() -> None:
     drawn.SetEnd(pcbnew.VECTOR2I_MM(OX + 45, OY + 41))
     drawn.SetLayer(pcbnew.F_Cu)
     part.Add(drawn)
-    with pytest.raises(BoardError, match="asks more of a part than of its nets"):
+    with pytest.raises(BoardError, match="requires more of a part than of its nets"):
         creepages(board, book_of(OWN.format(9)), [])
 
 

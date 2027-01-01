@@ -99,7 +99,8 @@ def route_board(model: Board, rules: BoardRules, want: Wanted, args: argparse.Na
         if best is None:
             raise SystemExit("no grid step fits this board")
         if best.left and best.left <= sum(len(r.pads) for r in best.why if r.cause == "too_narrow"):
-            print("  a finer grid is unlikely to help: at each open pad fixed parts leave less room than the rules ask")
+            print("  a finer grid is unlikely to help: at each open pad fixed parts leave less room than the "
+                  "rules require")
     else:
         try:
             best = done(*job.run(Way(args.cell, args.order)))

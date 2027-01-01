@@ -6,6 +6,7 @@
   python creepaware check BOARD --json out/gaps.json   # the result for other programs too (json_report.py)
   python creepaware check BOARD --pollution-degree 3   # dust and damp: a slot counts from 1.5 mm, not 1
   python creepaware check BOARD --picture out/gaps.svg # the board and each place too close, drawn (picture.py)
+  python creepaware check BOARD --mark out/marked.kicad_pcb   # each place marked in a copy, for KiCad (marked_copy.py)
   python creepaware check BOARD LINE GND  # only how near these two nets come, and what is asked
   python creepaware check BOARD --distances out/distances.md   # the nearest places too, where all is well
   python creepaware check BOARD --drc     # KiCad's DRC as well, and one verdict on both (kicad_verdict.py)
@@ -31,6 +32,7 @@ from creepaware._internal import (
     gap_check,
     json_report,
     kicad_verdict,
+    marked_copy,
     nearest,
     notices,
     picture,
@@ -76,6 +78,7 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     distance_table.add_option(ap)
     board_settings.add_degree(ap, own.degree)
     picture.add_option(ap)
+    marked_copy.add_options(ap)
     fitness.add_option(ap)
     args = ap.parse_args(argv)
     json_report.begin(args.json, "gap_check", args.pcb)
@@ -84,10 +87,11 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     json_report.check_options(ap, args)
     if len(args.nets) not in (0, 2):
         ap.error("name two nets after the board, or none")
-    if args.nets and (args.picture or args.distances or args.drc):
-        ap.error("--picture, --distances and --drc are about the whole board: leave the two nets out")
+    if args.nets and (args.picture or args.mark or args.distances or args.drc):
+        ap.error("--picture, --mark, --distances and --drc are about the whole board: leave the two nets out")
     if not args.pcb.is_file():
         raise BoardError(f"no such board: {args.pcb}")
+    marked_copy.begin(ap, args)
     return args
 
 
@@ -148,17 +152,15 @@ def judge(args: argparse.Namespace, got: Input,
         return gaps(), verdict()
 
 
-def draw(args: argparse.Namespace, got: Input, gaps: Sequence[gap_check.Gap],
-         kicad: kicad_verdict.Verdict | None) -> None:
-    """Draw the board with every place, those a track or pour can mend first."""
+def to_show(gaps: Sequence[gap_check.Gap], kicad: kicad_verdict.Verdict | None) -> list[picture.Problem]:
+    """Return every place to draw or mark, those a track or pour can mend first."""
     bad = [g for g in gaps if not g.part]
     shown = [picture.of_gap(g, "Too close") for g in bad if not g.without_tracks]
     shown += [picture.of_gap(g, "Too close, also without tracks and pours") for g in bad if g.without_tracks]
     faults = kicad.errors if kicad else []
     shown += [picture.Problem(f"KiCad's DRC, {f.kind}", f.text, f.x, f.y)
               for f in faults if f.x is not None and f.y is not None]
-    shown += [picture.of_gap(g, "Accepted: a part's own pads") for g in gaps if g.part]
-    picture.write(args.picture, picture.draw(got.board, f"{args.pcb.name}: safety distances", shown, got.zones))
+    return shown + [picture.of_gap(g, "Accepted: a part's own pads") for g in gaps if g.part]
 
 
 def whole_board(args: argparse.Namespace, got: Input) -> int:
@@ -183,7 +185,10 @@ def whole_board(args: argparse.Namespace, got: Input) -> int:
     failed = (["too_close"] if bad else []) + (["kicad_drc"] if kicad and kicad.failed else [])
     failed += notices.verdict(args.strict)
     if args.picture:   # these first, as the report stands for a finished run
-        draw(args, got, gaps, kicad)
+        picture.write(args.picture, picture.draw(got.board, f"{args.pcb.name}: safety distances",
+                                                 to_show(gaps, kicad), got.zones))
+    if args.mark:
+        marked_copy.write(got.file, args.pcb, args.mark, to_show(gaps, kicad))
     rows: list[nearest.Row] = []
     if args.distances:
         progress.say("looking for the nearest places that are far enough", stage=True)

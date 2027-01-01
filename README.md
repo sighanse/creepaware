@@ -1,32 +1,54 @@
 # ![creepaware](logo.svg)
 
+[![Latest release](https://img.shields.io/github/v/release/sighanse/creepaware)](https://github.com/sighanse/creepaware/releases/latest)
+[![Checks](https://github.com/sighanse/creepaware/actions/workflows/checks.yml/badge.svg)](https://github.com/sighanse/creepaware/actions/workflows/checks.yml)
+
 *Just another KiCad router*, but one that keeps creepage distances.
 
-Creepage is the shortest way between two pieces of copper along the board's surface. On a board with mains or other high
-voltage it must be long enough, or the surface may start to conduct.
+**Creepage** is the shortest way between two pieces of copper along the board's surface. On a board with mains or other high
+voltage it must be long enough, or the surface may start to conduct. **Clearance** is the distance through the air.
 
 ![Two pads with a slot between them. Creepage goes round the slot, clearance straight over it. With the short slot creepage is 6.1 mm, too close for a rule of 6.4 mm; with a longer slot it is 6.9 mm.](pictures/creepage-slot.svg)
 
-creepaware routes the signals of two-layer KiCad boards and keeps both creepage and clearance, the distance through the air.
-Then it measures these distances on the finished board, also round slots and over the board's edge. The distances come from
-your board's own rules.
+**Why not KiCad alone?** KiCad fills copper zones to the clearance, not to the creepage. So a ground pour can come too close to
+mains, and you have to find and fix every such place yourself. creepaware works on two-layer boards and takes the distances
+from your board's own rules:
+- **`check` measures** creepage and clearance on a finished board, also round slots and over the board's edge. It doesn't matter
+  how the board was routed.
+- **`route` draws the signal tracks** so that they keep both distances.
+- **`pour` draws a ground pour** that keeps them too.
+
+![The demo board with a ground pour too near the mains side. Three places are numbered, each with a circle as large as the distance required. Close up, place 1 is 4.99 mm from GND to LINE, but the rule requires 6.4 mm.](pictures/demo-checked.svg)
 
 **An early version, tested on Linux only.** A pass is no safety approval: see [What a pass doesn't say](#what-a-pass-doesnt-say).
 
 ## What you need
-- **KiCad 10** and its Python (3.11 or newer). **KiCad 11 doesn't work yet:** it no longer has `pcbnew`, the Python module
-  creepaware is built on. You have the right Python when `python -c "import pcbnew"` prints nothing.
-  Where there is no `python` command, as on Ubuntu and Debian, write `python3` instead, here and below.
+- **KiCad 10.** KiCad 11 doesn't work yet.
+- **KiCad's own Python.** You have the right one when `python -c "import pcbnew"` prints nothing. On Ubuntu and Debian the command
+  is `python3`, here and below.
 - Optional: a C compiler, which makes the router faster.
 
 There is nothing to install: download the zip of the [latest release](https://github.com/sighanse/creepaware/releases/latest),
 unpack it, and run the commands in its folder. A clone of this repository works too.
 
 ## Try it
-`demo` writes a small invented board with a mains side, to try the other commands on:
+Write a small invented board with a mains side, route it, and check the result:
 
 ```
-$ python creepaware demo
+python creepaware demo
+python creepaware route out/demo/demo.kicad_pcb
+python creepaware check out/demo-signals-filled.kicad_pcb --drc
+```
+
+The last line should be `verdict on both: nothing wrong found`. Open `out/demo-signals-filled.kicad_pcb` in KiCad to see the
+board. `route` never changes the board you give it.
+
+![The demo board before and after routing. The tracks and the ground pour keep away from the mains side.](pictures/demo-routed.svg)
+
+<details>
+<summary>What the commands print, and how to ask about two nets</summary>
+
+```
 $ python creepaware rules out/demo/demo.kicad_pcb LINE GND
 LINE to GND:
   clearance 5 mm, through the air: rule 'Mains to low voltage'
@@ -42,8 +64,8 @@ safety distances, pours filled (demo-signals-filled.kicad_pcb, for `check` too):
 $ python creepaware check out/demo-signals-filled.kicad_pcb LINE GND
 ...
 LINE / GND on demo-signals-filled.kicad_pcb:
-  creepage, along the surface: 8.70 mm, top at (86.0, 49.9); 6.4 mm asked (Mains to low voltage)
-  clearance, through the air: 8.69 mm, top at (86.0, 50.0); 5 mm asked (Mains to low voltage)
+  creepage, along the surface: 8.70 mm, top at (86.0, 49.9); 6.4 mm required (Mains to low voltage)
+  clearance, through the air: 8.69 mm, top at (86.0, 50.0); 5 mm required (Mains to low voltage)
 ...
 $ python creepaware check out/demo-signals-filled.kicad_pcb --drc
 ...
@@ -51,34 +73,26 @@ KiCad's DRC: 0 error(s), 0 warning(s); not listed: 0 cosmetic one(s), 0 the proj
 verdict on both: nothing wrong found
 ```
 
-![The demo board before and after routing. The tracks and the ground pour keep away from the mains side.](pictures/demo-routed.svg)
+</details>
 
-Open `out/demo-signals-filled.kicad_pcb` in KiCad to see the result yourself. `route` never changes the board you give it.
+## Use it on your own board
+**First write the board's creepage rules:** [Rules for your own board](MANUAL.md#rules-for-your-own-board). Then:
 
-For your own board, first write its creepage rules: [Rules for your own board](MANUAL.md#rules-for-your-own-board).
-
-## Commands
-| `python creepaware ...` | What it does |
+| You want to | `python creepaware ...` |
 |---|---|
-| `rules BOARD [NET NET]` | Shows which nets are in which class and the distances the rules ask, or those between two nets and which rule asks them |
-| `route BOARD` | Routes the signals into a copy, then runs KiCad's DRC on it and measures the distances with the pours filled |
-| `pour BOARD` | Draws a ground pour that keeps the creepage distances, in a copy, with vias between its two sides, and checks it the same way |
-| `check BOARD` | Measures the distances on any filled board; `--fill` fills the pours in a copy first |
-| `check BOARD --drc` | Runs KiCad's DRC on the board as well and gives one verdict on both |
-| `check BOARD NET NET` | Shows how near two nets come, and where |
-| `demo` | Writes the demo board |
-| `report COMMAND ...` | Runs one of these commands and writes what a fault report needs, without the board |
+| see which distances your rules require | `rules BOARD` |
+| check a board, however it was routed | `check BOARD --drc` (with KiCad's own rule check, the DRC) |
+| see the faults in KiCad | `check BOARD --mark out/marked.kicad_pcb` (a copy with each place marked; from 0.4.0) |
+| know how near two nets come | `check BOARD LINE GND` |
+| route the signals | `route BOARD` (into a copy, which is then checked) |
+| pour ground | `pour BOARD` (into a copy, which is then checked) |
+| report a fault in creepaware | `report COMMAND ...` (without the board) |
 
-- `COMMAND --help` lists all options.
-- **Together with your Gerbers:** a KiCad jobset can run `check` too, and gives no files if it fails:
-  [In a KiCad jobset](MANUAL.md#in-a-kicad-jobset).
-- `route`, `pour` and `check` can also write the result for other programs (`--json FILE`); `route` and `check` can draw
-  every problem (`--picture FILE.svg`).
-- `check --distances FILE.md` writes a record for a product's documentation: how near the net classes come, even where
-  that is far enough.
-- **In automatic checks use `--strict`:** `route`, `pour` and `check` then also fail on a warning, such as a rule that fits nothing.
-- **Exit code 0** means that nothing **that was measured** is too close and that every net is complete (`route`) or
-  every pad of the net is joined (`pour`).
+- **Exit code 0** means that nothing **that was measured** is too close, and that every net is complete (`route`) or every pad of
+  the net is joined (`pour`).
+- **In automatic checks** use `--strict`, so that warnings fail too.
+- `COMMAND --help` lists all options. The manual has [recipes for common tasks](MANUAL.md#common-tasks), such as a check with every
+  Gerber export.
 
 ## What a pass doesn't say
 - **It doesn't say that your rules are right.** Run `rules` first, look for each dangerous net in its class, and compare the
@@ -96,7 +110,7 @@ More than two copper layers, differential pairs, length matching and placement. 
 `route` leaves a net to its zones when they take in all its pads, and `--poured` names those you will draw later.
 
 ## More
-- [MANUAL.md](MANUAL.md): rules, options, open nets, all limits, and what a new version may change
+- [MANUAL.md](MANUAL.md): common tasks, rules, options, open nets, all limits, and what a new version may change
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to report a fault, change the code or run the tests
 - [SECURITY.md](SECURITY.md): how to report anything that could harm a computer
