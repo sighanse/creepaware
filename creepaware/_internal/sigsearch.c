@@ -61,6 +61,7 @@ typedef struct {
     const uint16_t *vocc;
     const float *hist[LAYERS]; /* congestion history */
     const float *vhist;
+    const float *dear; /* what a track costs more in a cell, on either layer; NULL: nothing */
     /* where to search */
     const int32_t *starts; /* states */
     const int32_t *goals;  /* states */
@@ -139,7 +140,7 @@ typedef struct {
 extern const size_t sig_layout[];
 const size_t sig_layout[] = {
     sizeof(sig_node), sizeof(sig_entry), sizeof(sig_grid), sizeof(sig_capsule), sizeof(sig_search),
-    AT(fixed), AT(occ), AT(vfixed), AT(vocc), AT(hist), AT(vhist), AT(starts), AT(goals), AT(tht),
+    AT(fixed), AT(occ), AT(vfixed), AT(vocc), AT(hist), AT(vhist), AT(dear), AT(starts), AT(goals), AT(tht),
     AT(nodes), AT(pool), AT(heap), AT(path), AT(step), AT(turn), AT(via), AT(soft), AT(pres), AT(hcell),
     AT(nx), AT(ny), AT(n_starts), AT(n_goals), AT(n_tht), AT(queue_cap), AT(path_cap), AT(max_expand),
     AT(generation), AT(net), AT(negotiated),
@@ -304,6 +305,9 @@ static inline void expand(run_state *r, int32_t state, double g, int32_t came, b
         double gj = g + s->step[layer][d];
         if (!cheaper(r, base + j, gj) || !passes(fixed[j], s->net)) {
             continue; /* no cost is below 0, so a move too dear by now stays so: most end here, no price fetched */
+        }
+        if (s->dear != NULL) {
+            gj += (double)s->dear[j];
         }
         if (negotiated) {
             gj = gj + (double)s->hist[layer][j] + s->pres * occ[j];

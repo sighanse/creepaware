@@ -6,6 +6,7 @@ every obstacle are the same share one grid (a grid.Profile); most signal nets sh
 """
 from __future__ import annotations
 
+import math
 from array import array
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
@@ -30,7 +31,7 @@ from creepaware._internal.board_model import (
     via_keep,
 )
 from creepaware._internal.close_cells import CloseCells
-from creepaware._internal.geometry import Capsule, Circle, Shape
+from creepaware._internal.geometry import Capsule, Circle, Pt, Shape
 from creepaware._internal.grid import FREE, MULTI, Grid, Profile, blank, cells_equal, count_cells, mark_cells
 from creepaware._internal.router_settings import DEFAULTS, Settings, cost_tables
 
@@ -70,6 +71,7 @@ class BlockedCells:
         self._tht: dict[str, set[int]] = {}   # see tht_cells
         self._no_pour: dict[int, Obstacle] = {}   # areas without pours (index) as keep-outs, see pour_cells
         self._pour_fixed: dict[tuple[str, int], list[array[int]]] = {}   # what blocks a pour of a net, see pour_cells
+        self._dear: dict[float, array[float]] = {}   # see dear
         self._kinds: tuple[int, list[Obstacle], list[Obstacle]] | None = None   # see _key
         self._route_gaps: dict[tuple[str, str, str], tuple[Keep, Keep, Apart | None]] = {}   # see _gaps
 
@@ -77,6 +79,28 @@ class BlockedCells:
     def fast(self) -> sigsearch.Searcher | None:
         """Return the C loops, None where Python does it all, slower and with the same result."""
         return self.close.fast
+
+    def dear(self, net: str) -> array[float] | None:
+        """Return per cell what a track of net costs more there, beside the board's edge; None: nowhere more."""
+        room, half = self.settings.edge_room, self.rules.width(net) / 2
+        if not room or not self.board.rim:
+            return None
+        if half not in self._dear:
+            self._dear[half] = cells = array("f", bytes(4 * self.grid.n))
+            for side in self.board.rim:
+                for c in self.close.within(side, room + half):
+                    cells[c] = self.settings.edge_cost * self.settings.cell
+        return self._dear[half]
+
+    def edge_price(self, net: str, a: Pt, b: Pt) -> float:
+        """Return what a track of net from a to b costs more for running beside the board's edge."""
+        dear, long = self.dear(net), math.dist(a, b)
+        if dear is None or not long:
+            return 0.0
+        n = math.ceil(long / self.grid.cell)
+        beside = sum(dear[self.grid.nearest(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)] > 0
+                     for k in range(n + 1))
+        return self.settings.edge_cost * long * beside / (n + 1)
 
     def _load_fast(self) -> sigsearch.Searcher | None:
         """Return the C loops for this grid, or None where they can't be had; log which and why."""

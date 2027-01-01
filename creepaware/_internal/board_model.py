@@ -152,7 +152,7 @@ class Board:
     """The routing area (x0, y0, x1, y1 in mm), the fixed obstacles and the pads.
 
     slots: what a way along the surface must go round; walls: where it may go on to the other side of the board
-    (None: that isn't looked at).
+    (None: that isn't looked at). rim: the sides of the board's outline, without those of its cut-outs.
     """
 
     area: Box
@@ -160,6 +160,7 @@ class Board:
     pads: list[Pad]
     slots: Slots = field(default_factory=Slots)
     walls: Walls | None = None
+    rim: Sequence[Shape] = ()
 
 
 Keep = tuple[float, float]      # how far a centre keeps off (mm): along the surface, and through the air

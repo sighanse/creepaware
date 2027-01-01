@@ -33,6 +33,8 @@ class Settings:
     start_tries: int = 3         # pads route_net tries as a net's start when the first joins nothing (walled in)
     rip_max: int = 3             # nets ripped at once for one failing net
     rips_per_net: int = 2        # times one net may be ripped
+    edge_room: float = 0.0       # mm beside the board's edge where a track costs more, to leave room for a pour
+    edge_cost: float = 3.0       # more per mm of track there
     tidy: bool = True            # whether a finished run is tidied (tidy.py)
     order: int = 0               # 0: nets with the shortest span first; any other number: another order, see stretch()
 
@@ -45,6 +47,7 @@ class Settings:
                 ("turn_cost", self.turn_cost, 0), ("via_cost", self.via_cost, 0), ("soft_cost", self.soft_cost, 0),
                 ("price_start", self.price_start, 0), ("price_growth", self.price_growth, 1),
                 ("history_step", self.history_step, 0), ("escape_mm", self.escape_mm, 0),
+                ("edge_room", self.edge_room, 0), ("edge_cost", self.edge_cost, 0),
                 ("max_expand", 1 if self.max_expand is None else self.max_expand, 1),
                 ("rounds", self.rounds, 0), ("roomy", self.roomy, 1),
                 ("start_tries", self.start_tries, 1), ("rip_max", self.rip_max, 0),

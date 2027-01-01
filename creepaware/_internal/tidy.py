@@ -236,6 +236,7 @@ class _Line:
         self.turn_cost = net.router.settings.turn_cost
         self.near: list[tuple[Box, Obstacle]] = []
         self.known: dict[tuple[Pt, Pt], bool] = {}
+        self.priced: dict[tuple[Pt, Pt], float] = {}
 
     def touches(self, a: Pt, b: Pt, own: Iterable[tuple[Box, Obstacle]]) -> bool:
         """Return whether a piece from a to b touches any of the net's own copper given, each with its bbox."""
@@ -275,7 +276,16 @@ class _Line:
         """Return what a line costs, with the bends it makes with the lines it meets at its ends."""
         bends = [min(4 - _turn(way, _heading(end, to)) for way in ways)
                  for end, to in ((line[0], line[1]), (line[-1], line[-2])) if (ways := self.forks.get(end))]
-        return cost(line, self.turn_cost) + self.turn_cost * sum(bends)
+        return (cost(line, self.turn_cost) + self.turn_cost * sum(bends)
+                + sum(self._beside(a, b) for a, b in pairwise(line)))
+
+    def _beside(self, a: Pt, b: Pt) -> float:
+        """Return what a piece costs more for running beside the board's edge."""
+        if not self.net.router.settings.edge_room:
+            return 0.0
+        if (a, b) not in self.priced:
+            self.priced[a, b] = self.net.router.edge_price(self.net.net, a, b)
+        return self.priced[a, b]
 
     def _changes(self, line: Line) -> list[tuple[float, Line, Line]]:
         """Return what could replace a part of line and saves something, the most first: (gain, new line, new part)."""
@@ -314,7 +324,7 @@ def _route_cost(router: Router, route: Route) -> float:
     total = use.via_cost * len(route.vias)
     for layer, c in route.tracks:
         a, b = (c.x1, c.y1), (c.x2, c.y2)
-        total += math.dist(a, b) * use.layer_cost[layer]
+        total += math.dist(a, b) * use.layer_cost[layer] + router.edge_price(route.net, a, b)
         at[layer, _key(a)].append(_heading(a, b))
         at[layer, _key(b)].append(_heading(b, a))
     return total + use.turn_cost * sum(4 - _turn(*ways) for ways in at.values() if len(ways) == 2)

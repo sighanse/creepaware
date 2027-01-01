@@ -196,12 +196,14 @@ def _read_pads(board: Any) -> tuple[list[Obstacle], list[Pad]]:
     return obstacles, pads
 
 
-def _read_outline(board: Any) -> list[Obstacle]:
-    """Return the board outline and its cut-outs as edge obstacles."""
+def _read_outline(board: Any) -> tuple[list[Obstacle], list[Shape]]:
+    """Return the board outline and its cut-outs as edge obstacles, and the sides of the outline alone."""
     outline, closed = kb.area_of(board, holes=False)
     if not closed or not outline:
         notices.warn("the board outline (Edge.Cuts) is open or missing: routing without board-edge clearance")
-    return [side for ring in outline.rings for side in _edges(ring)]
+    sides = [[_edges(ring) for ring in part] for part in outline.parts]
+    return ([side for part in sides for ring in part for side in ring],
+            [side.shape for part in sides for side in part[0]])
 
 
 def outline_rings(board: Any) -> list[Polygon]:
@@ -276,9 +278,10 @@ def _read_drawings(board: Any) -> list[Obstacle]:
 def read_board(board: Any, degree: int = surface.DEGREE) -> Board:
     """Return the routing model of a pcbnew board: area, obstacles (pads, holes, edges, rule areas, copper), pads."""
     obstacles, pads = _read_pads(board)
-    obstacles += _read_outline(board) + _read_zones(board) + _read_copper(board) + _read_drawings(board)
+    edges, rim = _read_outline(board)
+    obstacles += edges + _read_zones(board) + _read_copper(board) + _read_drawings(board)
     x0, y0, x1, y1 = map(mm, kb.edges_box(board))
-    return Board((x0, y0, x1, y1), obstacles, pads, read_slots(board, degree), _read_walls(board))
+    return Board((x0, y0, x1, y1), obstacles, pads, read_slots(board, degree), _read_walls(board), rim)
 
 
 def reserved(board: Any) -> list[Obstacle]:
