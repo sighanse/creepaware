@@ -23,6 +23,7 @@ that is too close.
 ### Changed
 - The text on the screen says "required" where it said "asked", such as `6.4 mm required`; so does the file of `--distances`. The
   JSON report is as before. A program should read that, not the text.
+- `route` is a little faster on boards with slots or creepage round the board's edge; the routes are the same.
 
 ### Fixed
 - `pour` picks the right angle for the thermal spokes of pads that aren't round. KiCad turns those the other way, so such a pad could
