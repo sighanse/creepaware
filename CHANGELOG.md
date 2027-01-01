@@ -7,6 +7,10 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+### Changed
+- `check` is much faster on a board with a big pour: 18 s instead of 84 s on the board it was made for. It grows only the part
+  of a pour that is near the other net; the distances are the same.
+
 ### Fixed
 - `pour` no longer turns a pad's thermal spokes away from a piece of the pour that hangs on them. It took the angle with the most
   spokes, which could cut such a piece loose: the command then ended with `NOT JOINED`, never with a pass.
