@@ -7,6 +7,8 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+
+## [0.4.0] - 2027-01-02
 ### Added
 - `check --mark FILE.kicad_pcb` writes a copy of the board for KiCad, with each place that is too close marked: its number, a
   circle as large as the distance required, the measured way, and a list beside the board.
