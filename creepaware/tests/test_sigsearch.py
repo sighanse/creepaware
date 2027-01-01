@@ -46,7 +46,9 @@ def random_router(rng: random.Random, settings: Settings = DEFAULTS) -> Router:
     pads = [pad(net, at(), at(), *rng.choice([(TOP, False), (BOTH, True)])) for net in "AAABB"]
     walls = [Obstacle(rng.choice("BC"), rng.choice([TOP, frozenset({1}), BOTH]),
                       Capsule(at(), at(), at(), at(), 0.1), "track") for _ in range(rng.randint(0, 6))]
-    router = Router(board(pads, walls, size), FlatRules(), settings)
+    b = board(pads, walls, size)
+    b.rim = [Capsule(0, 0, size, 0, 0), Capsule(size, 0, size, size, 0)]   # counts where settings.edge_room is set
+    router = Router(b, FlatRules(), settings)
     prof = router.profile("A")
     for counts in (*prof.occ, prof.vocc):
         for _ in range(rng.randint(0, 12)):   # stretches other routes keep to themselves
@@ -164,6 +166,7 @@ def test_same_prices_as_python() -> None:
 def test_same_paths_as_python() -> None:
     """Both searches return the same path, cell for cell, on random boards in every mode."""
     assert compare_searches(60, seed=1) > 100
+    assert compare_searches(30, 2, Settings(edge_room=1.0)) > 50   # a price beside the board's edge
 
 
 @needs_c

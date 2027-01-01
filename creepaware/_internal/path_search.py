@@ -37,6 +37,7 @@ class Search:
         rows = [c // self.g.nx for cells in goal.values() for c in cells]
         self.box = (min(cols), max(cols), min(rows), max(rows))
         self.tht = blocked.change_cells(net, soft or pres is not None)
+        self.dear = blocked.dear(net)
         self.use, self.limit = blocked.settings, blocked.limit
         costs = cost_tables(self.use)
         self.step, self.hcell = costs.step, costs.hcell
@@ -79,12 +80,14 @@ class Search:
         walk, best, parent, heap, step = self.walk[layer], self.best, self.parent, self.heap, self.step[layer]
         turn = self.turn[came] if came >= 0 else None
         x0, x1, y0, y1 = self.box
-        hcell, base, soft_cost = self.hcell, layer * n, self.use.soft_cost
+        hcell, base, soft_cost, dear = self.hcell, layer * n, self.use.soft_cost, self.dear
         for d, j in self.near(idx):
             w = walk[j]
             if not w:
                 continue
             gj = g + step[d]
+            if dear:
+                gj += dear[j]
             if w == 2:
                 gj += soft_cost
             if turn is not None:
@@ -113,11 +116,14 @@ class Search:
         prof, pres = self.prof, self.pres or 0.0
         walk, occ, hist, step = self.walk[layer], prof.occ[layer], prof.hist[layer], self.step[layer]
         turn = self.turn[came] if came >= 0 else None
-        best, base = self.best, layer * n
+        best, base, dear = self.best, layer * n, self.dear
         for d, j in self.near(idx):
             if not walk[j]:
                 continue
-            gj = g + step[d] + hist[j] + pres * occ[j]
+            gj = g + step[d]
+            if dear:
+                gj += dear[j]
+            gj = gj + hist[j] + pres * occ[j]
             if turn is not None:
                 gj += turn[d]
             if gj < best.get(base + j, math.inf):

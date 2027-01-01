@@ -175,6 +175,37 @@ def test_random_boards_keep_every_connection_and_distance(seed: int) -> None:
     assert tracks[1] < tracks[0]
 
 
+def rimmed(pads: list[Pad], walls: list[Obstacle] | None = None) -> Board:
+    """Return a board whose upper side is known as its edge."""
+    b = board(pads, walls)
+    b.rim = [Capsule(0, 0, 20, 0, 0.0)]
+    return b
+
+
+def highest(b: Board, settings: Settings) -> float:
+    """Return how near to the upper edge the tracks of net A come, routed and tidied."""
+    router = Router(b, FlatRules(), settings)
+    router.run(["A"])
+    Tidy(router, ["A"]).run(lambda: True)
+    assert not router.routes["A"].open
+    assert check(b, router.routes.values(), FlatRules()) == []
+    return min(min(c.y1, c.y2) - c.r for _layer, c in router.routes["A"].tracks)
+
+
+def test_room_at_the_edge_is_kept_where_another_way_is_not_much_longer() -> None:
+    """A track past a block goes round its inner side, a bit longer, when the room at the edge has a price."""
+    block = Obstacle("X", BOTH, Polygon(((8, 2), (12, 2), (12, 6), (8, 6))), "pad")
+    b = rimmed([pad("A", 3, 3), pad("A", 17, 3)], [block])
+    assert highest(b, Settings()) < 2
+    assert highest(b, Settings(edge_room=2.0)) >= 2
+
+
+def test_room_at_the_edge_is_given_up_where_it_is_the_only_way() -> None:
+    """The price never leaves a net open."""
+    wall = Obstacle("X", BOTH, Polygon(((8, 2), (12, 2), (12, 20), (8, 20))), "pad")
+    assert highest(rimmed([pad("A", 3, 3), pad("A", 17, 3)], [wall]), Settings(edge_room=2.0)) < 2
+
+
 def test_a_few_cells_make_the_same_mask_as_a_whole_layer() -> None:
     """Fill.cells() marks the bits that bits() would."""
     fill = Fill(7, [bytes(35), bytes(35)], bytes(35), ())

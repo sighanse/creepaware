@@ -68,7 +68,7 @@ def route_board(model: Board, rules: BoardRules, want: Wanted, args: argparse.Na
 
         def log(line: str) -> None:
             print(head + line, flush=True)
-        settings = Settings(cell=way.cell, order=way.order, tidy=not args.no_tidy)
+        settings = Settings(cell=way.cell, order=way.order, tidy=not args.no_tidy, edge_room=args.edge_room)
         return attempt(reorder(model, way.order), rules, want, settings, rounds, log if args.verbose else None)
 
     try:

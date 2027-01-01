@@ -332,7 +332,8 @@ def options(seed: int) -> list[str]:
     rng = random.Random(-seed - 1)  # noqa: S311 (test boards)
     out = [["--cell", str(rng.choice((0.1, 0.127, 0.2, 0.25, 0.33)))], ["--auto", "--jobs", "1"]][rng.random() < 0.15]
     for chance, more in ((0.5, ["--negotiate"]), (0.4, ["--planes", "0.4"]), (0.2, ["--tries", "2", "--jobs", "1"]),
-                         (0.3, ["--order", "2"]), (0.3, ["--neck", "LIVE=0.5", "N1?=0.15"])):
+                         (0.3, ["--order", "2"]), (0.3, ["--neck", "LIVE=0.5", "N1?=0.15"]),
+                         (0.3, ["--edge-room"])):
         if rng.random() < chance:
             out += more
     return out

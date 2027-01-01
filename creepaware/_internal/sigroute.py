@@ -88,7 +88,7 @@ class Router(PathCopper):
                      goal: dict[int, list[int]], soft: bool, pres: float | None) -> list[tuple[int, int]] | None:
         """Return what Search(...).run(sources) returns, found by the C search."""
         prof, n = self.profile(net), self.grid.n
-        cells = sigsearch.Cells(prof.fixed, prof.vfixed, prof.occ, prof.vocc, prof.hist, prof.vhist)
+        cells = sigsearch.Cells(prof.fixed, prof.vfixed, prof.occ, prof.vocc, prof.hist, prof.vhist, self.dear(net))
         ends = ([layer * n + c for layer, cs in sources.items() for c in cs],
                 [layer * n + c for layer, cs in goal.items() for c in cs])
         own = self.routes.get(net) if pres is None else None   # its own copper blocks a net only in negotiation

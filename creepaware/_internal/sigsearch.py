@@ -52,7 +52,7 @@ class _Args(ctypes.Structure):
     _fields_ = (
         ("fixed", ctypes.c_void_p * LAYERS), ("occ", ctypes.c_void_p * LAYERS),
         ("vfixed", ctypes.c_void_p), ("vocc", ctypes.c_void_p),
-        ("hist", ctypes.c_void_p * LAYERS), ("vhist", ctypes.c_void_p),
+        ("hist", ctypes.c_void_p * LAYERS), ("vhist", ctypes.c_void_p), ("dear", ctypes.c_void_p),
         ("starts", ctypes.c_void_p), ("goals", ctypes.c_void_p), ("tht", ctypes.c_void_p),
         ("nodes", ctypes.c_void_p), ("pool", ctypes.c_void_p), ("heap", ctypes.c_void_p), ("path", ctypes.c_void_p),
         ("step", ctypes.c_double * DIRS * LAYERS), ("turn", ctypes.c_double * DIRS),
@@ -174,7 +174,10 @@ class Costs:
 
 @dataclass(frozen=True)
 class Cells:
-    """The arrays of one grid.Profile, one item per cell; hist and vhist are empty outside negotiation."""
+    """The arrays of one grid.Profile, one item per cell; hist and vhist are empty outside negotiation.
+
+    dear: what a track costs more in a cell, on either layer.
+    """
 
     fixed: Sequence[array[int]]
     vfixed: array[int]
@@ -182,6 +185,7 @@ class Cells:
     vocc: array[int]
     hist: Sequence[array[float]] = ()
     vhist: array[float] | None = None
+    dear: array[float] | None = None
 
 
 def _scratch(size: int) -> mmap.mmap:
@@ -321,6 +325,7 @@ class Searcher:
             a.hist[layer] = self._per_cell(cells.hist[layer], "f") if pres is not None else None
         a.vfixed, a.vocc = self._per_cell(cells.vfixed, "H"), self._per_cell(cells.vocc, "H")
         a.vhist = self._per_cell(cells.vhist or array("f"), "f") if pres is not None else None
+        a.dear = self._per_cell(cells.dear, "f") if cells.dear else None
         starts, goals, free = array("i", ends[0]), array("i", ends[1]), array("i", tht)   # alive during the call
         a.starts, a.n_starts = starts.buffer_info()
         a.goals, a.n_goals = goals.buffer_info()

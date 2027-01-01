@@ -311,6 +311,10 @@ are then straightened: fewer bends, and ends that meet the pads at multiples of 
 still kept, no pad comes loose, and a ground pour would not fall into more pieces. It makes a run longer, on a dense
 board up to about twice as long. `--no-tidy` leaves it out.
 
+**Room for ground along the edge:** a track close to the board's edge can leave a strip that is too thin for the ground pour.
+`--edge-room` keeps tracks 2 mm off the outline, or as many mm as you give, where another way isn't much longer. A track still
+runs there if it must. Cut-outs don't count. It changes which nets find a way first, so if a net stays open, try `--tries`.
+
 **Thinner tracks:** `--neck NET=MM` lets a net you name be thinner where its full width doesn't fit. It keeps its full width
 everywhere else, and the lengths left thin are printed. Tracks never get thinner without this option. Don't name mains or
 high-current nets: a thin piece runs hotter, and nothing here checks that. The command warns when a piece stays thin on a net

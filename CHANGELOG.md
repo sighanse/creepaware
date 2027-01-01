@@ -13,6 +13,8 @@ that is too close.
 - `route` tidies its tracks at the end: fewer vias and bends, no small steps, and straight ends into the pads. On the board it
   was made for, 14 of 191 vias and a third of the bends went. Every distance is kept as before. A run takes longer;
   `--no-tidy` leaves it out.
+- `route --edge-room` keeps tracks off the board's edge where another way isn't much longer, so that a ground pour can run along
+  it.
 - The manual starts with recipes for common tasks. The README shows what `check` finds, and sorts the commands by what you want to
   do.
 
