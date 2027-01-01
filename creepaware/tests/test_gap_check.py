@@ -451,6 +451,44 @@ def test_shortcuts_find_the_same_pieces_as_growing_the_whole_net() -> None:
     assert none > 3
 
 
+@pytest.mark.parametrize("round_", [False, True])
+def test_a_pour_is_not_grown_whole_for_a_small_net(monkeypatch: pytest.MonkeyPatch, round_: bool) -> None:
+    """Only its part near the other net, in either order, and the place and distance are those of the whole pour."""
+    pcbnew = pytest.importorskip("pcbnew")
+    mm, sizes, grown = 1_000_000, [], bc.grown
+
+    def spot(x: int, y: int) -> Any:
+        """Return a piece of copper 2 mm wide."""
+        if not round_:
+            return surface.box_of(x - mm, y - mm, x + mm, y + mm)
+        out = pcbnew.SHAPE_POLY_SET()
+        pcbnew.PCB_VIA(pcbnew.BOARD()).TransformShapeToPolygon(out, pcbnew.F_Cu, 0, bc.ARC, pcbnew.ERROR_OUTSIDE)
+        out.Inflate(mm - out.BBox().GetWidth() // 2, pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, bc.ARC)
+        out.Move(pcbnew.VECTOR2I(x, y))
+        return out
+
+    def noted(shape: Any, grow: float) -> Any:
+        sizes.append(shape.TotalVertices())
+        return grown(shape, grow)
+
+    pour = pcbnew.SHAPE_POLY_SET()
+    for k in range(400):
+        pour.Append(spot(5 * mm * (k % 20), 5 * mm * (k // 20)))
+    small = spot(47_500_000, 47_500_000)   # in the middle of four of them
+    monkeypatch.setattr(bc, "grown", noted)
+    close = bc.close_pieces({"pour": {0: pour}, "small": {0: small}})
+    assert not close("pour", "small", 0, 0.45)
+    assert not close("small", "pour", 0, 0.45)
+    assert len(close("small", "pour", 0, 3.0)) == 4
+    near = pcbnew.SHAPE_POLY_SET()
+    for piece in close("pour", "small", 0, 3.0):
+        near.Append(piece)
+    assert max(sizes) < pour.TotalVertices() / 20
+    whole = bc.meet(pour, small, 3.0)   # grows it all
+    near.BooleanXor(whole)
+    assert near.Area() < 1e-4 * whole.Area()
+
+
 # ------------------------------------------------- added after faults planted in gap_check.py went unnoticed
 
 

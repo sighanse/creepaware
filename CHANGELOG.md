@@ -10,6 +10,8 @@ that is too close.
 ### Changed
 - `check` is much faster on a board with a big pour: 18 s instead of 84 s on the board it was made for. It grows only the part
   of a pour that is near the other net; the distances are the same.
+- `pour`, and `route` on a board with pours and teardrops, have KiCad do its full rule check once, on the finished board, not
+  with every fill in between.
 
 ### Fixed
 - `pour` no longer turns a pad's thermal spokes away from a piece of the pour that hangs on them. It took the angle with the most

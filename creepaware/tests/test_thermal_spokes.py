@@ -261,8 +261,8 @@ def test_a_board_that_only_loses_stays_as_it_was(tmp_path: Path, monkeypatch: py
 
     monkeypatch.setattr(thermal_spokes, "joints_of", count)
     monkeypatch.setattr(thermal_spokes, "promised", lambda *_: {pad: {0.0: joint(4, 4)} for pad in ids})
-    monkeypatch.setattr(gap_check, "fill", lambda _: {})
-    monkeypatch.setattr(gap_check, "settle", lambda _: {})
+    monkeypatch.setattr(gap_check, "fill", lambda _, **_kw: {})
+    monkeypatch.setattr(gap_check, "judged", lambda _: {})
     assert thermal_spokes.fill(path, "GND", book()) == ({}, {})
     assert angles_of(path) == [30.0, 30.0]
 
