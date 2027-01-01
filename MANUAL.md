@@ -24,7 +24,7 @@ All of them need the board's creepage rules first: [Rules for your own board](#r
 python creepaware rules my-board.kicad_pcb
 python creepaware check my-board.kicad_pcb --drc --mark out/marked.kicad_pcb
 ```
-Look in the first answer for every dangerous net in its class. If the check fails, open `out/marked.kicad_pcb` in KiCad: each
+In the output of `rules`, check that every dangerous net is in its class. If the check fails, open `out/marked.kicad_pcb` in KiCad: each
 fault with a place is marked. More: [Checking](#checking).
 
 **Route a board and pour ground:**
@@ -260,13 +260,13 @@ option on the command line overrides it, and paths are relative to the file's fo
 
 ```toml
 [board]
-pollution_degree = 3            # --pollution-degree of route and check
+pollution_degree = 3            # --pollution-degree of route, pour and check
 
 [route]
 pcb = "my-board.kicad_pcb"      # the board, when none is named
 out = "out/routed.kicad_pcb"    # --out
 poured = ["+48V"]               # --poured
-plane_nets = ["/GND"]           # --plane-nets
+plane_nets = ["/GND"]           # --plane-nets; also the net pour takes
 full_width = ["Mains"]          # --full-width
 
 [check]
@@ -397,17 +397,18 @@ moving or changing a part helps there.
 | `stopped` | Only when the run ended without a verdict: why, such as a board that can't be judged, a wrong option or Ctrl-C. A run that is killed, or can't write the file, leaves none |
 | `warnings` | Every warning of the run, as text |
 | `input_id` | Fingerprint of the board with its `.kicad_pro` and `.kicad_dru`. If it differs, the report is about another version |
-| `measuring` | Pollution degree, slot width, board thickness and how exact (in `route`: under `distances`) |
-| `gaps`, `too_close` | The places too close, and how many: see below |
+| `measuring` | Pollution degree, slot width, board thickness and how exact. In `route` and `pour`: under `distances` |
+| `gaps`, `too_close` | `check`: the places, accepted ones among them, and how many are too close: see below |
+| `distances` | `route` and `pour`: the safety distances of the filled board. Here `too_close` is the list of places itself, each as an entry of `gaps` |
 | `left_to_pour` | `route`: the nets not routed because a pour or their own zones carry them. `not_joined_by_pour` under `distances`: per net, the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
 | `only_pair` | `check BOARD NET NET`: the two nets. `creepage` and `clearance` then hold what is required (`needed_mm`, the most if it differs with the kind of copper: `needed_differs`), how far was looked (`searched_mm`) and the `nearest` place, or `null` |
 | `nearest` | `check --distances`: per two net classes and distance required, the nearest place, or `more_than_mm`. Own pads that a part's rule accepts are only under `gaps` |
 | `drc` | `check --drc`: how many `errors` (missing connections among them), `warnings`, `cosmetic` and `excluded` ones; the types under `not_all_counted` and `ignored`; and per error or warning under `faults` its `type`, `severity`, `text`, `x_mm`, `y_mm` |
 | `net_classes`, `pairs` | `rules`: the nets of each class; what is required between two nets, and by which rule |
-| `zones`, `stitching_vias`, `spokes_turned` | `pour`: what was drawn, and per pad (`U1.3`) the new angle of its spokes in degrees. `few_spokes`: the pads with fewer than four whole `spokes` on a `side`, and `why`, a cause for each missing one. `not_joined`: the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
+| `zones`, `stitching_vias`, `spokes_turned` | `pour`: what was drawn, and per pad (`U1.3`) the new angle of its spokes in degrees. `zones_taken_off`: how many zones `--replace` removed. `few_spokes`: the pads (`pad`, `x_mm`, `y_mm`) with fewer than four whole `spokes` on a `side`, and `why`, a cause for each missing one. `not_joined`: the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
 | `nets` | `route`: per net, complete or not, and `why`: `cause`, `spots` with `room_mm`, `needed_mm`, `missing_mm` and `rules`, `nets_in_way`, `advice`, `text` |
 
-**In `failed`** stand these words:
+**`failed` holds these words:**
 
 | Command | Words |
 |---|---|
@@ -417,7 +418,9 @@ moving or changing a part helps there.
 | all | `stopped`; with `--strict` also `warnings` |
 
 **Each entry of `gaps`** has:
-- the two nets, `needed_mm`, `gap_mm` and the `rule` that requires the distance
+- the two nets, `net` and `other`; `needed_mm`, `gap_mm` and the `rule` that requires the distance
+- `kind`: `creepage` or `clearance`; `where`: `top`, `bottom` or `round the edge`
+- `accepted_part`: the part whose own rule accepts the place, else `null`
 - `x_mm`, `y_mm`: where the two are nearest, in KiCad's page coordinates, as on the screen
 - `path`: the way from `net` to `other`, bend by bend, each `[x, y, side]`; empty where they touch
 - `without_tracks` (`check`): true where it is as close without tracks, vias and pours
