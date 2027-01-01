@@ -11,6 +11,7 @@ pcbnew = pytest.importorskip("pcbnew")
 
 from creepaware._internal import gap_check, thermal_spokes  # noqa: E402 (after the skip)
 from creepaware._internal import kicad_rules as kr  # noqa: E402
+from creepaware._internal.kicad import board as kb  # noqa: E402
 from creepaware._internal.thermal_spokes import Joint  # noqa: E402
 
 RULES = """(version 1)
@@ -143,10 +144,11 @@ def test_a_solid_joint_lacks_nothing() -> None:
 def test_where_the_spokes_sizes_come_from() -> None:
     """The pad's own setting goes first, then the last rule that fits, then the zone's."""
     board = pad_in_zone(4)
-    pad, zone = next(iter(board.GetPads())), next(iter(board.Zones()))
+    raw, zone = next(iter(board.GetPads())), kb.Zone(next(iter(board.Zones())))
+    pad = kb.Pad(raw)
     assert thermal_spokes.relief(pad, zone, book(), "F.Cu") == (0.5, 0.5)
     assert thermal_spokes.relief(pad, zone, book(RULES), "F.Cu") == (0.6, 1.0)
-    pad.SetLocalThermalSpokeWidthOverride(pcbnew.FromMM(0.8))
+    raw.SetLocalThermalSpokeWidthOverride(pcbnew.FromMM(0.8))
     assert thermal_spokes.relief(pad, zone, book(RULES), "F.Cu") == (0.6, 0.8)
 
 

@@ -23,10 +23,10 @@ from creepaware._internal import gap_check, progress
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.board_copper import item_of
 from creepaware._internal.board_files import load_board
-from creepaware._internal.drawings import ref_of
 from creepaware._internal.errors import BoardError
-from creepaware._internal.final_checks import joined_groups
-from creepaware._internal.geometry import Pt
+from creepaware._internal.geometry import Pt, mm, nm
+from creepaware._internal.kicad import board as kb
+from creepaware._internal.kicad.shapes import Area, polygon
 from creepaware._internal.own_pours import pours
 
 # Degrees; four spokes look the same every 90. Of angles equally good the first is taken: the tidy ones lead.
@@ -79,12 +79,12 @@ def fill(pcb: Path, net: str, book: kr.RuleBook) -> tuple[dict[str, Any], dict[s
     turned.
     """
     board = load_board(pcb)   # kept: its pads go with it
-    zones = [z for z in pours(board) if z.GetNetname() == net]
-    pads = [p for p in board.GetPads() if p.GetNetname() == net and any(_touch(zone, p) for zone in zones)]
-    own = {_id(pad): float(pad.GetThermalSpokeAngleDegrees()) for pad in pads}
+    zones = [z for z in pours(board) if z.net == net]
+    pads = [p for p in kb.pads(board) if p.net == net and any(_touch(zone, p) for zone in zones)]
+    own = {pad.id: pad.spoke_degrees for pad in pads}
     pins: dict[str, list[str]] = defaultdict(list)
     for pad in pads:   # pads without a number have nothing to do with each other
-        pins[f"{_id(pad.GetParentFootprint())} {pad.GetNumber()}" if pad.GetNumber() else _id(pad)].append(_id(pad))
+        pins[f"{pad.part.id} {pad.number}" if pad.number else pad.id].append(pad.id)
 
     report = gap_check.fill(pcb, joints=True)
     now = joints_of(load_board(pcb), report, net, own, book)
@@ -94,7 +94,7 @@ def fill(pcb: Path, net: str, book: kr.RuleBook) -> tuple[dict[str, Any], dict[s
         filled = load_board(pcb)
         apart = loose(filled, net)
         before = set[str]().union(*apart)   # no turn is to blame for these
-        turns = Turns(list(pins.values()), {_id(p): (p.GetX() / 1e6, p.GetY() / 1e6) for p in pads}, own, now,
+        turns = Turns(list(pins.values()), {pad.id: (mm(pad.at[0]), mm(pad.at[1])) for pad in pads}, own, now,
                       promised(filled, net, own, book), len(apart))
         while turns.next():
             turn(pcb, turns.angles)
@@ -109,8 +109,8 @@ def fill(pcb: Path, net: str, book: kr.RuleBook) -> tuple[dict[str, Any], dict[s
             turn(pcb, angles)
             gap_check.fill(pcb, joints=True)
     # teardrops fit the pour as it was before the last fill
-    report = gap_check.settle(pcb) if gap_check.teardrops(load_board(pcb)) else gap_check.judged(pcb)
-    names = {_id(pad): f"{ref_of(pad.GetParentFootprint())}.{pad.GetNumber()}" for pad in pads}
+    report = gap_check.settle(pcb) if kb.has_teardrops(load_board(pcb)) else gap_check.judged(pcb)
+    names = {pad.id: f"{pad.ref}.{pad.number}" for pad in pads}
     return report, {names[pad]: angle for pad, angle in angles.items() if angle != own[pad]}
 
 
@@ -188,10 +188,10 @@ def best(pins: Iterable[Sequence[str]], angles: Mapping[str, float], known: Know
 def turn(pcb: Path, angles: Mapping[str, float]) -> None:
     """Set the angle (degrees) of the thermal spokes of these pads of a board file; its fill stays as it was."""
     board = load_board(pcb)
-    for pad in board.GetPads():
-        if (key := _id(pad)) in angles:
-            pad.SetThermalSpokeAngleDegrees(angles[key])
-    if not board.Save(str(pcb)):   # KiCad raises nothing
+    for pad in kb.pads(board):
+        if (key := pad.id) in angles:
+            pad.turn_spokes(angles[key])
+    if not kb.save(board, str(pcb)):
         raise BoardError(f"KiCad could not write {pcb}")
 
 
@@ -210,14 +210,14 @@ def joints_of(board: Any, report: dict[str, Any], net: str, pads: Iterable[str],
     some = dict.fromkeys(whole, 0)
     for key, pad, layer, zones in _in_pour(board, net, whole):
         widths: list[float] = []
+        name = kb.layer_name(board, layer)
         for zone in zones:
-            gap, width = relief(pad, zone, book, board.GetLayerName(layer))
-            met = _around(pad, layer, RING[0] * gap, RING[1] * gap)
-            met.BooleanIntersection(zone.GetFilledPolysList(layer))
+            gap, width = relief(pad, zone, book, name)
+            met = _around(pad, layer, RING[0] * gap, RING[1] * gap).common(zone.fill(layer))
             spoke = width * (RING[1] - RING[0]) * gap   # mm2 of a spoke in the ring
-            widths += [abs(met.Outline(k).Area()) / 1e12 / spoke for k in range(met.OutlineCount())]
+            widths += [size / 1e12 / spoke for size in met.outline_sizes()]
         solid = max(widths, default=0.0) >= SOLID
-        whole[key][board.GetLayerName(layer)] = FULL if solid else sum(w >= WHOLE for w in widths)
+        whole[key][name] = FULL if solid else sum(w >= WHOLE for w in widths)
         some[key] += FULL if solid else sum(w >= CUT for w in widths)
     return {pad: Joint(layers, pad in starved or (pad in apart and not some[pad]), some[pad])
             for pad, layers in whole.items()}
@@ -225,10 +225,9 @@ def joints_of(board: Any, report: dict[str, Any], net: str, pads: Iterable[str],
 
 def loose(board: Any, net: str) -> list[set[str]]:
     """Return the ids of the pads, tracks and vias of net that copper doesn't join to most of it, a set per group."""
-    things = [pad for pad in board.GetPads() if pad.IsOnCopperLayer()] + list(board.GetTracks())
-    board.BuildConnectivity()
-    groups = joined_groups(board.GetConnectivity(), [thing for thing in things if thing.GetNetname() == net])
-    return [{_id(thing) for thing in group} for group in sorted(groups, key=len)[:-1]]
+    things = [*(pad for pad in kb.pads(board) if pad.layers), *kb.tracks(board)]
+    groups = kb.joined_groups(board, {net: [thing for thing in things if thing.net == net]})[net]
+    return [{thing.id for thing in group} for group in sorted(groups, key=len)[:-1]]
 
 
 def cut_loose(board: Any, net: str, moved: Iterable[str], lost: set[str]) -> set[str]:
@@ -237,40 +236,26 @@ def cut_loose(board: Any, net: str, moved: Iterable[str], lost: set[str]) -> set
     lost: pads, tracks and vias, of loose(). Near is NEAR from the pad to a piece of the filled pour that they lie in: a
     spoke can carry a narrow bridge of the pour beside the pad, and both are gone when it turns.
     """
-    pieces: dict[int, list[Any]] = defaultdict(list)
-    zones = [zone for zone in pours(board) if zone.GetNetname() == net]
-    for thing in (t for t in (*board.GetPads(), *board.GetTracks()) if _id(t) in lost):
-        for layer in thing.GetLayerSet().CuStack():
-            shape = thing.GetEffectiveShape(layer)
-            pieces[layer] += [piece for zone in zones if zone.IsOnLayer(layer)
-                              for piece in _pieces(zone.GetFilledPolysList(layer)) if piece.Collide(shape)]
+    pieces: dict[int, list[Area]] = defaultdict(list)
+    zones = [zone for zone in pours(board) if zone.net == net]
+    for thing in (t for t in (*kb.pads(board), *kb.tracks(board)) if t.id in lost):
+        for layer in thing.layers:
+            pieces[layer] += [piece for zone in zones if zone.on(layer)
+                              for piece in zone.fill(layer).pieces() if thing.touches(piece, layer)]
     return {key for key, pad, layer, _zones in _in_pour(board, net, moved) if key in lost or any(
-        piece.Collide(pad.GetEffectiveShape(layer), round(NEAR * 1e6)) for piece in pieces[layer])}
-
-
-def _pieces(copper: Any) -> Iterator[Any]:
-    """Yield each piece of a KiCad shape as a shape of its own, with its holes."""
-    import pcbnew
-
-    for k in range(copper.OutlineCount()):
-        piece = pcbnew.SHAPE_POLY_SET(copper.Outline(k))
-        for h in range(copper.HoleCount(k)):
-            piece.AddHole(copper.Hole(k, h), 0)
-        yield piece
+        pad.touches(piece, layer, nm(NEAR)) for piece in pieces[layer])}
 
 
 def promised(board: Any, net: str, pads: Iterable[str], book: kr.RuleBook) -> dict[str, dict[float, Joint]]:
     """Return how each of these pads would be joined at each of ANGLES, by where its spokes end on this filled board."""
     parts: dict[str, dict[float, dict[str, list[float]]]] = {pad: {angle: {} for angle in ANGLES} for pad in pads}
     for key, pad, layer, zones in _in_pour(board, net, parts):
-        ends = []
+        ends, name = [], kb.layer_name(board, layer)
         for zone in zones:
-            gap, width = relief(pad, zone, book, board.GetLayerName(layer))
-            copper = _around(pad, layer, gap, gap + END)
-            copper.BooleanIntersection(zone.GetFilledPolysList(layer))
-            ends.append((copper, width))
+            gap, width = relief(pad, zone, book, name)
+            ends.append((_around(pad, layer, gap, gap + END).common(zone.fill(layer)), width))
         for angle in ANGLES:
-            parts[key][angle][board.GetLayerName(layer)] = [
+            parts[key][angle][name] = [
                 part for copper, width in ends for part in _landing(pad, layer, copper, width, angle)]
 
     def joint(layers: dict[str, list[float]]) -> Joint:
@@ -281,71 +266,53 @@ def promised(board: Any, net: str, pads: Iterable[str], book: kr.RuleBook) -> di
     return {pad: {angle: joint(layers) for angle, layers in at.items()} for pad, at in parts.items()}
 
 
-def _landing(pad: Any, layer: int, copper: Any, width: float, angle: float) -> list[float]:
+def _landing(pad: kb.Pad, layer: int, copper: Area, width: float, angle: float) -> list[float]:
     """Return the part of the width of each spoke of a pad at this angle that ends on the copper given."""
-    import pcbnew
-
-    middle, half, box = pad.ShapePos(layer), pcbnew.FromMM(width / 2), copper.BBox()
-    box.Merge(middle)   # the copper may be one small piece on one side
-    far = 2 * (box.GetWidth() + box.GetHeight())
-    start, out = math.radians(angle) + pad.GetOrientation().AsRadians(), []
+    (x, y), half, (x0, y0, x1, y1) = pad.middle(layer), nm(width / 2), copper.box
+    # from the pad's middle: the copper may be one small piece on one side
+    far = 2 * (max(x, x1) - min(x, x0) + max(y, y1) - min(y, y0))
+    start, out = math.radians(angle) + pad.radians, []
     for k in range(FULL):
         ux, uy = math.cos(start + k * math.tau / FULL), -math.sin(start + k * math.tau / FULL)   # KiCad's y goes down
-        spoke = pcbnew.SHAPE_POLY_SET()
-        spoke.NewOutline()
-        for along, side in ((0, -half), (far, -half), (far, half), (0, half)):
-            spoke.Append(int(middle.x + ux * along - uy * side), int(middle.y + uy * along + ux * side))
-        spoke.BooleanIntersection(copper)
-        out.append(spoke.Area() / 1e12 / (width * END))
+        spoke = polygon((int(x + ux * along - uy * side), int(y + uy * along + ux * side))
+                        for along, side in ((0, -half), (far, -half), (far, half), (0, half)))
+        out.append(spoke.common(copper).size / 1e12 / (width * END))
     return out
 
 
-def relief(pad: Any, zone: Any, book: kr.RuleBook, layer: str) -> tuple[float, float]:
+def relief(pad: kb.Pad, zone: kb.Zone, book: kr.RuleBook, layer: str) -> tuple[float, float]:
     """Return the gap round a pad in a zone and the width of its spokes (mm), from where KiCad takes them.
 
     That is the pad's own setting, else the last rule that fits, else the zone's.
     """
-    import pcbnew
-
     a, b = item_of(pad), item_of(zone)
 
     def size(own: int | None, kind: str, default: int) -> float:
         rule = None if own is not None else book.relief(kind, a, b, layer)
-        return rule if rule is not None else float(pcbnew.ToMM(default if own is None else own))
+        return rule if rule is not None else mm(default if own is None else own)
 
-    gap = size(pad.GetLocalThermalGapOverride(), "thermal_relief_gap", zone.GetThermalReliefGap())
-    width = size(pad.GetLocalThermalSpokeWidthOverride(), "thermal_spoke_width", zone.GetThermalReliefSpokeWidth())
+    gap = size(pad.thermal_gap, "thermal_relief_gap", zone.thermal_gap)
+    width = size(pad.spoke_width, "thermal_spoke_width", zone.spoke_width)
     least = 0.001   # mm: a gap or width of 0 has no spokes to count, and must not divide by 0
-    return max(gap, least), max(width, float(pcbnew.ToMM(zone.GetMinThickness())), least)
+    return max(gap, least), max(width, mm(zone.least_width), least)
 
 
-def _id(thing: Any) -> str:
-    """Return the id that tells a pad or part of a board from all others."""
-    return str(thing.m_Uuid.AsString())
-
-
-def _touch(zone: Any, pad: Any) -> bool:
+def _touch(zone: kb.Zone, pad: kb.Pad) -> bool:
     """Return whether a zone's outline and a pad share a place on a copper layer."""
-    return any(pad.IsOnLayer(layer) and zone.Outline().Collide(pad.GetEffectiveShape(layer))
-               for layer in zone.GetLayerSet().CuStack())
+    return any(pad.on(layer) and pad.touches(zone.outline, layer) for layer in zone.layers)
 
 
-def _in_pour(board: Any, net: str, pads: Iterable[str]) -> Iterator[tuple[str, Any, int, list[Any]]]:
+def _in_pour(board: Any, net: str, pads: Iterable[str]) -> Iterator[tuple[str, kb.Pad, int, list[kb.Zone]]]:
     """Yield the id of each of these pads, the pad, and each layer where it lies in zones of net, with those zones."""
-    zones, wanted = [z for z in pours(board) if z.GetNetname() == net], set(pads)
-    for pad in board.GetPads():
-        if (key := _id(pad)) in wanted:
-            for layer in pad.GetLayerSet().CuStack():
-                if around := [z for z in zones if z.IsOnLayer(layer) and _touch(z, pad)]:
+    zones, wanted = [z for z in pours(board) if z.net == net], set(pads)
+    for pad in kb.pads(board):
+        if (key := pad.id) in wanted:
+            for layer in pad.layers:
+                if around := [z for z in zones if z.on(layer) and _touch(z, pad)]:
                     yield key, pad, layer, around
 
 
-def _around(pad: Any, layer: int, near: float, far: float) -> Any:
-    """Return all that is between near and far (mm) from a pad on a layer, as one KiCad shape."""
-    import pcbnew
-
-    inner, out = pcbnew.SHAPE_POLY_SET(), pcbnew.SHAPE_POLY_SET()
-    for shape, by in ((inner, near), (out, far)):
-        pad.TransformShapeToPolygon(shape, layer, pcbnew.FromMM(by), pcbnew.FromMM(0.005), pcbnew.ERROR_OUTSIDE)
-    out.BooleanSubtract(inner)
-    return out
+def _around(pad: kb.Pad, layer: int, near: float, far: float) -> Area:
+    """Return all that is between near and far (mm) from a pad on a layer."""
+    inner, outer = (pad.copper(layer, nm(by), nm(0.005)) for by in (near, far))
+    return outer.less(inner)

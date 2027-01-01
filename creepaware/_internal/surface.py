@@ -22,9 +22,11 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+from creepaware._internal.geometry import Edge, mm, nm
+from creepaware._internal.kicad import board as kb
+from creepaware._internal.kicad.shapes import Area, polygon, rectangle
 from creepaware._internal.slots import nearest
 
-FINE = 2000          # nm, how far a polygon may stray from a round shape
 EASE = 5000          # nm, a line may graze a cut-out by this much: corners lie on its outline
 GROOVES = {1: 0.25, 2: 1.0, 3: 1.5}   # mm, a narrower slot is bridged by dirt: IEC 60664-1 Table 1, by pollution degree
 DEGREE = 2           # the pollution degree unless told otherwise: indoors, dirt that may conduct when damp now and then
@@ -34,7 +36,6 @@ FENCE = 50_000       # nm, how far into a cut-out the fence starts that closes o
 MOST_WAYS = 10       # ways round one cut-out after another that are looked for between two pieces of copper
 
 Point = tuple[float, float]
-Edge = tuple[float, float, float, float]
 Stop = tuple[float, float, int]   # a place on a way, and its side: 0 the one the way starts on, 1 the other one
 
 
@@ -58,129 +59,79 @@ class Node:
     along: float = 0.0
 
 
-def rings(shape: Any) -> Iterator[list[Point]]:
-    """Yield the corners of every outline and hole of a KiCad polygon set."""
-    for i in range(shape.OutlineCount()):
-        for chain in (shape.Outline(i), *(shape.Hole(i, k) for k in range(shape.HoleCount(i)))):
-            yield [(p.x, p.y) for p in (chain.CPoint(n) for n in range(chain.PointCount()))]
-
-
-def edges(shape: Any) -> list[Edge]:
+def edges(shape: Area) -> list[Edge]:
     """Return the straight pieces of a shape's outlines."""
-    return [(*a, *b) for ring in rings(shape) for a, b in zip(ring, ring[1:] + ring[:1], strict=True)]
+    return [(*a, *b) for ring in shape.rings for a, b in zip(ring, [*ring[1:], *ring[:1]], strict=True)]
 
 
-def foot(shape: Any, x: float, y: float) -> Point:
+def foot(shape: Area, x: float, y: float) -> Point:
     """Return the place of a shape nearest to x, y: that place itself when it lies inside."""
-    import pcbnew
-    if shape.Contains(pcbnew.VECTOR2I(round(x), round(y))):
+    if shape.holds(x, y):
         return x, y
     return min((nearest(e, x, y) for e in edges(shape)), key=lambda p: math.dist(p, (x, y)))
 
 
-def box_of(x0: int, y0: int, x1: int, y1: int) -> Any:
-    """Return a rectangle as a KiCad polygon set."""
-    import pcbnew
-    out = pcbnew.SHAPE_POLY_SET()
-    out.NewOutline()
-    for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
-        out.Append(x, y)
-    return out
-
-
-def around(shape: Any, grow: float) -> Any:
+def around(shape: Area, grow: float) -> Area:
     """Return the box round a shape, grow mm larger on every side."""
-    import pcbnew
-    box, g = shape.BBox(), pcbnew.FromMM(grow)
-    return box_of(box.GetLeft() - g, box.GetTop() - g, box.GetRight() + g, box.GetBottom() + g)
+    (x0, y0, x1, y1), g = shape.box, nm(grow)
+    return rectangle(x0 - g, y0 - g, x1 + g, y1 + g)
 
 
 def groove_of(board: Any, degree: int) -> float:
     """Return the width (mm) from which a slot counts: the pollution degree's, or the board's own when that is more."""
-    import pcbnew
-    return max(GROOVES[degree], float(pcbnew.ToMM(board.GetDesignSettings().m_MinGrooveWidth)))
+    return max(GROOVES[degree], mm(kb.least_groove(board)))
 
 
-def widest_hole(item: Any) -> int:
-    """Return the width (KiCad units) of a pad's or via's hole, any countersink, counterbore or backdrill included."""
-    import pcbnew
-    plain = (pcbnew.PAD_DRILL_POST_MACHINING_MODE_UNKNOWN, pcbnew.PAD_DRILL_POST_MACHINING_MODE_NOT_POST_MACHINED)
-    via = isinstance(item, pcbnew.PCB_VIA)
-    drill = item.GetDrillValue() if via else max(item.GetDrillSizeX(), item.GetDrillSizeY())
-    return max(drill, item.GetTopBackdrillSize() or 0, item.GetBottomBackdrillSize() or 0,
-               *(size for mode, size in ((item.GetFrontPostMachiningMode(), item.GetFrontPostMachiningSize()),
-                                         (item.GetBackPostMachiningMode(), item.GetBackPostMachiningSize()))
-                 if mode not in plain))
-
-
-def without_grooves(area: Any, groove: float) -> Any:
+def without_grooves(area: Area, groove: float) -> Area:
     """Return a board's area with every cut-out narrower than groove (mm) filled: dirt bridges those."""
-    import pcbnew
-    closed, half = pcbnew.SHAPE_POLY_SET(area), pcbnew.FromMM(max(groove - ROUNDING, 0.0) / 2)
-    if half:   # grow and shrink again: what is narrower than groove stays filled
-        closed.Inflate(half, pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, FINE)
-        closed.Deflate(half, pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, FINE)
-    return closed
+    half = nm(max(groove - ROUNDING, 0.0) / 2)
+    return area.grown(half).shrunk(half) if half else area   # what is narrower than groove stays filled
 
 
 class Surface:
     """The surface of a board: area (outline with its cut-outs), what a way must go round, and the walls."""
 
-    def __init__(self, area: Any, thickness: float, groove: float) -> None:
+    def __init__(self, area: Area, thickness: float, groove: float) -> None:
         """Take the board's area, its thickness and the width (mm) below which a cut-out doesn't count."""
-        import pcbnew
-        self.area, self.thick = area, pcbnew.FromMM(thickness)
+        self.area, self.thick = area, nm(thickness)
         closed = without_grooves(area, groove)
-        self.corners = [p for ring in rings(closed) for p in ring]
-        closed.Inflate(EASE, pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, FINE)
-        self.gone = around(area, 100.0)
-        self.gone.BooleanSubtract(closed)
-        self.rims = list(rings(area))
+        self.corners = [p for ring in closed.rings for p in ring]
+        self.gone = around(area, 100.0).less(closed.grown(EASE))
+        self.rims = list(area.rings)
         self.walls = [self._places(ring) for ring in self.rims]
-        self.solid = pcbnew.SHAPE_POLY_SET(area)   # the board without its outermost EASE
-        self.solid.Deflate(EASE, pcbnew.CORNER_STRATEGY_ALLOW_ACUTE_CORNERS, FINE)
+        self.solid = area.shrunk(EASE, sharp=True)   # the board without its outermost EASE
 
     @staticmethod
-    def _places(ring: list[Point]) -> tuple[float, list[tuple[float, float, float]]]:
+    def _places(ring: Sequence[Point]) -> tuple[float, list[tuple[float, float, float]]]:
         """Return a wall's length and its places (x, y, distance along it): every corner, and every STEP."""
         out, along = [], 0.0
-        for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True):
+        for (x1, y1), (x2, y2) in zip(ring, [*ring[1:], *ring[:1]], strict=True):
             long = math.hypot(x2 - x1, y2 - y1)
             n = max(1, math.ceil(long / STEP))
             out += [(x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n, along + long * k / n) for k in range(n)]
             along += long
         return along, out
 
-    def near_wall(self, width: float) -> Any:
+    def near_wall(self, width: float) -> Area:
         """Return the part of the board within width (mm) of a wall."""
-        import pcbnew
-        inner, band = pcbnew.SHAPE_POLY_SET(self.area), pcbnew.SHAPE_POLY_SET(self.area)
-        inner.Deflate(pcbnew.FromMM(width), pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, FINE)
-        band.BooleanSubtract(inner)
-        return band
+        return self.area.less(self.area.shrunk(nm(width)))
 
-    def open_round(self, shape: Any, reach: float) -> bool:
+    def open_round(self, shape: Area, reach: float) -> bool:
         """Return True if nothing within reach (mm) of a shape can lengthen a way."""
-        box = around(shape, reach)
-        box.BooleanIntersection(self.gone)
-        return not box.OutlineCount()
+        return not around(shape, reach).common(self.gone)
 
-    def way(self, a: Any, b: Any, most: float, through: bool = False) -> Way | None:
+    def way(self, a: Area, b: Area, most: float, through: bool = False) -> Way | None:
         """Return the shortest way from copper a to copper b if it is shorter than most (mm), else None.
 
         The place given is where the way ends at b or, for a way through to the other
         side, where it crosses the wall; None where the two overlap. Both shapes should be cut to what lies near (within
         most of the other one): every edge of theirs is looked at.
         """
-        if not through:   # overlapping copper: from a corner to the other's edge it may be far
-            import pcbnew
-            short = pcbnew.SHAPE_POLY_SET(a)
-            short.BooleanIntersection(b)
-            if short.OutlineCount():
-                return Way(0.0, None)
+        if not through and a.common(b):   # overlapping copper: from a corner to the other's edge it may be far
+            return Way(0.0, None)
         return _Search(self, a, b, most, through).run()
 
-    def more_ways(self, a: Any, b: Any, most: float, first: Way, through: bool = False) -> Iterator[Way]:
+    def more_ways(self, a: Area, b: Area, most: float, first: Way, through: bool = False) -> Iterator[Way]:
         """Yield the ways left when first, which way() gave, is closed off, then the next one, and so on.
 
         One through an opening or over the edge: with that wall taken away. One round a slot's end: with the slot made
@@ -195,11 +146,9 @@ class Surface:
 
     def free(self, path: Sequence[Stop]) -> bool:
         """Return True if the straight lines of a way on one side stay on the board."""
-        import pcbnew
-        ends = [pcbnew.VECTOR2I(round(x), round(y)) for x, y, _side in path]
-        return not any(self.gone.Collide(pcbnew.SEG(p, q), 0) for p, q in itertools.pairwise(ends))
+        return not any(self.gone.crossed(*p[:2], *q[:2]) for p, q in itertools.pairwise(path))
 
-    def through_air(self, a: Any, b: Any, most: float) -> Way | None:
+    def through_air(self, a: Area, b: Area, most: float) -> Way | None:
         """Return the shortest way through the air from copper a to copper b on the other side, if below most (mm).
 
         It goes straight to a rim, through the opening or past the edge, and straight on; the place given is where it
@@ -210,24 +159,21 @@ class Surface:
             best = self._past(wall, a, b, best.mm if best else most) or best
         return best
 
-    def through_each(self, a: Any, b: Any, most: float) -> Iterator[Way]:
+    def through_each(self, a: Area, b: Area, most: float) -> Iterator[Way]:
         """Yield the shortest way of through_air() past each rim: the edge, and every opening."""
         for wall in range(len(self.rims)):
             if way := self._past(wall, a, b, most):
                 yield way
 
-    def _past(self, wall: int, a: Any, b: Any, most: float) -> Way | None:
+    def _past(self, wall: int, a: Area, b: Area, most: float) -> Way | None:
         """Return the shortest way through the air past one rim, if below most (mm)."""
-        import pcbnew
-        best, ends = float(pcbnew.FromMM(most)), None
+        best, ends = float(nm(most)), None
 
-        def near(shape: Any) -> list[tuple[float, Point]]:
+        def near(shape: Area) -> list[tuple[float, Point]]:
             """Return (distance, place) for the places of the rim near enough to a shape."""
-            box = around(shape, most).BBox()
-            x0, y0, x1, y1 = box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom()
+            x0, y0, x1, y1 = around(shape, most).box
             return [(away, (x, y)) for x, y, _s in self.walls[wall][1] if x0 < x < x1 and y0 < y < y1
-                    and (away := math.sqrt(shape.SquaredDistance(pcbnew.VECTOR2I(round(x), round(y)), False)))
-                    + self.thick < best]
+                    and (away := shape.distance(x, y)) + self.thick < best]
 
         if not (starts := near(a)) or not (there := near(b)):
             return None
@@ -247,16 +193,10 @@ class Surface:
             return None
         p, q = ends
         path = (*foot(a, *p), 0), (*p, 0), (*q, 1), (*foot(b, *q), 1)
-        return Way(float(pcbnew.ToMM(round(best))), p, path, wall)
+        return Way(mm(round(best)), p, path, wall)
 
-    def _outside(self, rim: list[Point], p: Point, q: Point, most: float) -> float:
+    def _outside(self, rim: Sequence[Point], p: Point, q: Point, most: float) -> float:
         """Return the shortest way beside the board from p to q on a rim, seen from above; inf: most or longer."""
-        import pcbnew
-
-        def free(a: Point, b: Point) -> bool:
-            ends = (pcbnew.VECTOR2I(round(x), round(y)) for x, y in (a, b))
-            return not self.solid.Collide(pcbnew.SEG(*ends), 0)
-
         corners = [c for c in rim if math.dist(p, c) + math.dist(c, q) < most] + [q]
         heap, done = [(math.dist(p, q), 0.0, p)], set()
         while heap:
@@ -268,7 +208,7 @@ class Surface:
             done.add(at)
             for c in corners:
                 so_far = length + math.dist(at, c)
-                if c not in done and so_far + math.dist(c, q) < most and free(at, c):
+                if c not in done and so_far + math.dist(c, q) < most and not self.solid.crossed(*at, *c):
                     heapq.heappush(heap, (so_far + math.dist(c, q), so_far, c))
         return math.inf
 
@@ -276,13 +216,11 @@ class Surface:
 class _Search:
     """One search (A*). Entries on the heap are lower bounds until they are checked for a free line of sight."""
 
-    def __init__(self, surface: Surface, a: Any, b: Any, most: float, through: bool) -> None:
+    def __init__(self, surface: Surface, a: Area, b: Area, most: float, through: bool) -> None:
         """Collect the places that can lie on a way shorter than most."""
-        import pcbnew
-        self.pcb, self.surface, self.a, self.b = pcbnew, surface, a, b
-        self.most, self.drop = pcbnew.FromMM(most), surface.thick if through else 0
-        self.gone = around(a, most)
-        self.gone.BooleanIntersection(surface.gone)
+        self.surface, self.a, self.b = surface, a, b
+        self.most, self.drop = nm(most), surface.thick if through else 0
+        self.gone = around(a, most).common(surface.gone)
         self.a_edges, self.b_edges = edges(a), edges(b)
         self.nodes: list[Node] = []
         self.ahead: list[float] = []     # per node: at least this far from b
@@ -290,39 +228,34 @@ class _Search:
         self.ends: dict[int, Point] = {}     # node -> where the straight line from it ends at b; -1: the line from a
         self.starts: dict[int, Point] = {}   # node -> where the straight line to it starts at a; -1: the line to b
         self.barred: set[int] = set()        # walls no way may cross any more
-        self._collect(through)
+        self._collect(most, through)
 
-    def _collect(self, through: bool) -> None:
-        box = self.a.BBox()
-        x0, y0 = box.GetLeft() - self.most, box.GetTop() - self.most
-        x1, y1 = box.GetRight() + self.most, box.GetBottom() + self.most
-        places = [(x, y, -1, 0.0) for x, y in self.surface.corners if x0 < x < x1 and y0 < y < y1]
+    def _collect(self, most: float, through: bool) -> None:
+        x0, y0, x1, y1 = around(self.a, most).box
+        places: list[tuple[float, float, int, float]] = [
+            (x, y, -1, 0.0) for x, y in self.surface.corners if x0 < x < x1 and y0 < y < y1]
         if through:
             places += [(x, y, i, s) for i, (_long, wall) in enumerate(self.surface.walls) for x, y, s in wall
                        if x0 < x < x1 and y0 < y < y1]
         for x, y, wall, along in places:
-            back, ahead = self._straight(self.a, x, y), self._straight(self.b, x, y)
+            back, ahead = self.a.distance(x, y), self.b.distance(x, y)
             if math.hypot(self.drop, back + ahead) < self.most:
                 for side in (0, 1) if through else (0,):
                     self.nodes.append(Node(x, y, side, wall, along))
                     self.behind.append(back)
                     self.ahead.append(math.hypot(self.drop, ahead) if side == 0 else ahead)
 
-    def _straight(self, shape: Any, x: float, y: float) -> float:
-        return math.sqrt(shape.SquaredDistance(self.pcb.VECTOR2I(round(x), round(y)), False))
-
     def _sees(self, x1: float, y1: float, x2: float, y2: float) -> bool:
         """Return True if the straight line between two places stays on the board."""
-        v = self.pcb.VECTOR2I
-        return not self.gone.Collide(self.pcb.SEG(v(round(x1), round(y1)), v(round(x2), round(y2))), 0)
+        return not self.gone.crossed(x1, y1, x2, y2)
 
-    def _reach(self, pieces: list[Edge], shape: Any, x: float, y: float, most: float) -> tuple[float, Point]:
+    def _reach(self, pieces: list[Edge], shape: Area, x: float, y: float, most: float) -> tuple[float, Point]:
         """Return the shortest free straight line from a place to a shape, and its end; infinite: none under most.
 
         Per edge only its nearest point counts: where that is hidden, a shorter or equal way bends at the corner
         that hides it.
         """
-        if self._straight(shape, x, y) == 0:
+        if shape.distance(x, y) == 0:
             return 0.0, (x, y)
         for far, px, py in sorted((math.dist((x, y), p), *p) for p in (nearest(e, x, y) for e in pieces)):
             if far >= most:
@@ -372,7 +305,7 @@ class _Search:
                     push(real, one, two, True)
                     continue
             if two == goal:
-                return self._as_way(self.pcb.ToMM(round(length)), came, one)
+                return self._as_way(mm(round(length)), came, one)
             done[two], came[two] = length, one
             if self.nodes[two].side == 1 or not self.drop:
                 push(length + self.ahead[two], two, goal, False)
@@ -442,8 +375,6 @@ class _Search:
 
     def _fence(self, x: float, y: float, dx: float, dy: float) -> None:
         """Make a cut-out longer: a thin wall from its corner x, y on, as far as any way goes."""
-        fence = self.pcb.SHAPE_POLY_SET()
-        fence.NewOutline()
-        for along, across in ((-FENCE, -EASE), (self.most, -EASE), (self.most, EASE), (-FENCE, EASE)):
-            fence.Append(round(x + dx * along - dy * across), round(y + dy * along + dx * across))
-        self.gone.BooleanAdd(fence)
+        self.gone = self.gone.joined(polygon(
+            (round(x + dx * along - dy * across), round(y + dy * along + dx * across))
+            for along, across in ((-FENCE, -EASE), (self.most, -EASE), (self.most, EASE), (-FENCE, EASE))))

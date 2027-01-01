@@ -36,6 +36,7 @@ from creepaware._internal.board_model import Board, Route
 from creepaware._internal.board_reader import read_board, reserved
 from creepaware._internal.errors import as_exit
 from creepaware._internal.final_checks import Distances, Drc, distances, drc, open_nets, unconnected
+from creepaware._internal.kicad import board as kb
 from creepaware._internal.net_choice import (
     PLANE_TRACK,
     Wanted,
@@ -190,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     start = time.monotonic()
     fitness.warn()
     board = load_board(args.pcb)
-    inner = fitness.inner_layers(board)
+    inner = kb.inner_layers(board)
     if refused := fitness.refusal(inner, args.ignore_inner_layers):
         raise SystemExit(refused)
     book = load_rules(args)
@@ -209,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{args.pcb.name}: {len(model.pads)} pads, {len(model.obstacles)} obstacles; routing {len(nets)} nets "
           + ("on the best grid" if args.auto else f"on a {args.cell} mm grid"))
     left, drawn = left_to_pour(planes, nets), drawn_before(model, nets)
-    have = {z.GetNetname() for z in pours(board)}
+    have = {z.net for z in pours(board)}
     planned = {ob.net for ob in model.obstacles if ob.kind == "zone"}   # those of the --reserve board
     tell_unpoured(model, {*left, *args.poured} - set(nets), have | planned)
     hint_ground(nets, planes, args.plane_nets)

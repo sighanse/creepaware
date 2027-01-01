@@ -149,13 +149,13 @@ def compare(seed: int, folder: Path) -> list[str]:
     need = round(rng.uniform(0.1, 0.9), 3)
     more = round(need + rng.uniform(0.006, 0.09), 3)
     board = random_board(seed, folder, need)
-    zones = [z for z in bc.zones_of(board) if bc.filled(*z)]
+    zones = [z for z in bc.zones_of(board) if z[0].filled(z[1])]
     out = [f"just filled to {need}: {p}" for p in air_gaps.Air(board, book(asking(need)), zones).pours(gc.LEAST)]
     said: dict[frozenset[str], float] = {}
     for p in air_gaps.Air(board, book(asking(more)), zones).pours(gc.LEAST):
         key = frozenset((p.net, p.other))
         said[key] = min(p.gap, said.get(key, math.inf))
-    drawn = [(z.GetNetname(), edges(z.GetFilledPolysList(layer))) for z, layer in zones]
+    drawn = [(z.net, edges(z.fill(layer).raw)) for z, layer in zones]
     for (a, first), (b, second) in itertools.combinations(drawn, 2):
         real = min(min(*(off(p, f) for p in e), *(off(p, e) for p in f)) for e in first for f in second)
         gap = said.get(frozenset((a, b)))

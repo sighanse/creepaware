@@ -13,6 +13,16 @@ Edge = tuple[float, float, float, float]     # a straight piece: x1, y1, x2, y2
 Box = tuple[float, float, float, float]      # x0, y0, x1, y1
 
 
+def nm(length: float) -> int:
+    """Return a length in mm as KiCad keeps it: whole nanometres, the rest cut off."""
+    return int(float(length) * 1e6)
+
+
+def mm(length: float) -> float:
+    """Return a length of KiCad's (nm) in mm."""
+    return length / 1e6
+
+
 @dataclass(frozen=True, slots=True)
 class Circle:
     """A filled circle."""

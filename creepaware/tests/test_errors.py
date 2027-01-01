@@ -8,6 +8,7 @@ import pytest
 from creepaware._internal import check_board, show_rules
 from creepaware._internal.board_files import load_board
 from creepaware._internal.errors import BoardError, as_exit
+from creepaware._internal.kicad import module
 
 
 def test_a_command_ends_with_the_text_and_its_code(capsys: pytest.CaptureFixture[str]) -> None:
@@ -47,8 +48,8 @@ def test_a_file_that_is_no_board(text: str, tmp_path: Path) -> None:
 @pytest.mark.parametrize("end", ["", "\n", '"', ' "*.Mask"'])
 def test_a_board_cut_off_never_reaches_kicad(end: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """KiCad 10 hangs for ever on a file that ends inside a layer list."""
-    pcbnew = pytest.importorskip("pcbnew")
-    monkeypatch.setattr(pcbnew, "LoadBoard", lambda _: pytest.fail("KiCad was asked to read it"))
+    pytest.importorskip("pcbnew")
+    monkeypatch.setattr(module.pcbnew, "LoadBoard", lambda _: pytest.fail("KiCad was asked to read it"))
     pcb = tmp_path / "b.kicad_pcb"
     pcb.write_text('(kicad_pcb (footprint "t" (pad "1" thru_hole circle (layers "*.Cu"' + end, encoding="utf-8")
     with pytest.raises(BoardError, match=r"can't read .*b\.kicad_pcb: the file is cut off"):

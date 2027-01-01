@@ -12,6 +12,8 @@ from dataclasses import dataclass, replace
 from creepaware._internal import board_copper as bc
 from creepaware._internal import close_places, gap_check, progress
 from creepaware._internal.gap_check import CLEARANCE, CREEPAGE, LEAST, Gap, Ruler
+from creepaware._internal.geometry import mm
+from creepaware._internal.kicad import board as kb
 
 FAR = 30.0               # mm, how far a single pair is looked for, or twice what is asked when that is more
 FIRST = 1.0              # mm, the first look for a pair the rules ask less of
@@ -101,27 +103,24 @@ def _straight(ruler: Ruler, a: str, b: str, far: float) -> Gap | None:
 
     So the copper needn't be kept apart by kind: a pour is grown once for each, and that is slow.
     """
-    import pcbnew
-    layers = (pcbnew.F_Cu, pcbnew.B_Cu)
-    places = []
-    for side, layer in enumerate(layers):
+    places: list[tuple[float, int, int, float, float, close_places.Path]] = []
+    for side, layer in enumerate(kb.LAYERS):
         (one, _), (two, net) = sorted(((ruler.copper[n][layer], n) for n in (a, b)),
-                                      key=lambda pair: pair[0].TotalVertices())
-        if bc.meet(one, two, far).OutlineCount():
+                                      key=lambda pair: pair[0].corners)
+        if bc.meet(one, two, far):
             gap, at = bc.distance(one, two, far)
             path = close_places.straight(one, two, at, side)
-            places.append((gap, layer, layer, at.x, at.y, path if net == b else path[::-1]))
+            places.append((gap, layer, layer, *at, path if net == b else path[::-1]))
     for top, low in ((a, b), (b, a)):
         best = min((p[0] for p in places), default=far)   # a way to the other side only counts when it is shorter
-        one, two = ruler.copper[top][layers[0]], ruler.copper[low][layers[1]]
-        if best > ruler.thick and one.OutlineCount() and two.OutlineCount() and (
-                way := ruler.ground.through_air(one, two, best)):
+        one, two = ruler.copper[top][kb.TOP], ruler.copper[low][kb.BOTTOM]
+        if best > ruler.thick and one and two and (way := ruler.ground.through_air(one, two, best)):
             x, y, _side = way.path[1]   # where it takes the rim
-            places.append((way.mm, *layers, x, y, way.path if top == a else way.path[::-1]))
+            places.append((way.mm, *kb.LAYERS, x, y, way.path if top == a else way.path[::-1]))
     if not places:
         return None
     gap, near, other, x, y, path = min(places)
-    return Gap(a, b, gap_check.side_name(near, other), 0.0, gap, pcbnew.ToMM(x), pcbnew.ToMM(y), kind=CLEARANCE,
+    return Gap(a, b, gap_check.side_name(near, other), 0.0, gap, mm(x), mm(y), kind=CLEARANCE,
                path=gap_check.on_page(path))
 
 

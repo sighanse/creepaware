@@ -29,6 +29,7 @@ from creepaware._internal.board_model import Board, islands
 from creepaware._internal.board_reader import outline_rings, read_board, reserved
 from creepaware._internal.errors import BoardError, as_exit
 from creepaware._internal.final_checks import Distances, Drc, against, drc, open_nets
+from creepaware._internal.kicad import board as kb
 from creepaware._internal.net_choice import PLANE_TRACK, find, find_planes
 from creepaware._internal.own_pours import pours
 from creepaware._internal.pour_draw import draw
@@ -202,15 +203,14 @@ def main(argv: list[str] | None = None) -> int:
     args = options(argv)
     fitness.warn()
     board = load_board(args.pcb)
-    if inner := fitness.inner_layers(board):   # no option lets it through: every stitching via would go through them
+    if inner := kb.inner_layers(board):   # no option lets it through: every stitching via would go through them
         raise BoardError(f"this board has {len(inner) + 2} copper layers ({', '.join(inner)} inside), and the "
                          "stitching vias would go through copper there: only two-layer boards can be poured")
     book, rings = read_rules(args), outline_rings(board)
-    net = net_of(args, {p.GetNetname() for p in board.GetPads()} - {""})
-    own = [z for z in pours(board) if z.GetNetname() == net and not z.GetParentFootprint()]
+    net = net_of(args, {p.net for p in kb.pads(board)} - {""})
+    own = [z for z in pours(board) if z.net == net and not z.ref]
     if args.replace:
-        for zone in own:
-            board.Delete(zone)
+        kb.delete(board, own)
         print(f"zones of {net} taken off: {len(own)}")
     elif own:
         print(f"note: the board's own {len(own)} zone(s) of {net} stay as they are (--replace takes them off)")

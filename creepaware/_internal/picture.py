@@ -19,6 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from creepaware._internal import board_copper, gap_check, json_report
+from creepaware._internal.geometry import nm
+from creepaware._internal.kicad import board as kb
+from creepaware._internal.kicad.shapes import Area, side_by_side
 
 SIDES = ("top", "bottom")
 MOST = 24                 # close-ups in one file; the others are on the overview, with their text below it
@@ -64,30 +67,20 @@ def _clean(text: str) -> str:
     return html.escape("".join(c if c.isprintable() else "\N{REPLACEMENT CHARACTER}" for c in text))
 
 
-def _path(poly: Any) -> str:
-    """Return a pcbnew SHAPE_POLY_SET as SVG path data in mm; holes stay open with the even-odd rule."""
-    import pcbnew
-    poly = pcbnew.SHAPE_POLY_SET(poly)
-    poly.SimplifyOutlines(pcbnew.FromMM(FINE))
-    lines = [line for i in range(poly.OutlineCount())
-             for line in (poly.Outline(i), *(poly.Hole(i, k) for k in range(poly.HoleCount(i))))]
-    rings = ((line.CPoint(k) for k in range(line.PointCount())) for line in lines)
-    return "".join("M" + " ".join(f"{p.x / 1e6:.3f},{p.y / 1e6:.3f}" for p in ring) + "Z" for ring in rings)
+def _path(area: Area) -> str:
+    """Return an area as SVG path data in mm; holes stay open with the even-odd rule."""
+    return "".join("M" + " ".join(f"{x / 1e6:.3f},{y / 1e6:.3f}" for x, y in ring) + "Z"
+                   for ring in area.plainer(nm(FINE)).rings)
 
 
 def _holes(board: Any) -> str:
     """Return the drilled holes of pads and vias as SVG path data."""
-    import pcbnew
-    poly = pcbnew.SHAPE_POLY_SET()
-    for pad in (p for f in board.GetFootprints() for p in f.Pads()):
-        if pad.HasHole():
-            pad.TransformHoleToPolygon(poly, 0, pcbnew.FromMM(FINE), pcbnew.ERROR_INSIDE)
-    poly.Simplify()   # one hole over another must not cancel it out
-    out = [_path(poly)]
-    for via in board.GetTracks():
-        if via.HasHole():
-            at, r = via.GetPosition(), via.GetDrillValue() / 2e6
-            x, y, arc = at.x / 1e6, at.y / 1e6, f"a{r:.3f},{r:.3f} 0 1 0"
+    holes = side_by_side(pad.hole(error=nm(FINE), inside=True) for pad in kb.pads(board) if pad.has_hole)
+    out = [_path(holes.merged())]   # one hole over another must not cancel it out
+    for via in kb.tracks(board):
+        if isinstance(via, kb.Via) and via.drill:
+            x, y, r = via.at[0] / 1e6, via.at[1] / 1e6, via.drill / 2e6
+            arc = f"a{r:.3f},{r:.3f} 0 1 0"
             out.append(f"M{x - r:.3f},{y:.3f}{arc} {2 * r:.3f},0{arc} {-2 * r:.3f},0Z")
     return "".join(out)
 
@@ -100,13 +93,13 @@ class _Sheet:
         copper = board_copper.copper_of(board, zones)
         self.ids = {net: k for k, net in enumerate(sorted(copper))}
         ground = board_copper.outline(board)
-        box = ground.BBox()
-        self.area = (box.GetLeft() / 1e6, box.GetTop() / 1e6, box.GetWidth() / 1e6, box.GetHeight() / 1e6)
+        x0, y0, x1, y1 = ground.box
+        self.area = (x0 / 1e6, y0 / 1e6, (x1 - x0) / 1e6, (y1 - y0) / 1e6)
         self.shapes = [f'<path id="b" d="{_path(ground)}"/>', f'<path id="h" d="{_holes(board)}"/>']
         self.sides: tuple[list[str], list[str]] = ([], [])
         for net, k in self.ids.items():
             for side, poly in enumerate(copper[net].values()):
-                if poly.OutlineCount():
+                if poly:
                     self.sides[side].append(f"n{k}s{side}")
                     self.shapes.append(f'<path id="n{k}s{side}" d="{_path(poly)}"/>')
         self.shapes += [f'<g id="s{side}">' + "".join(f'<use href="#{i}"/>' for i in ids) + "</g>"

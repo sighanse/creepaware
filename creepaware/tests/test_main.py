@@ -116,8 +116,8 @@ def test_no_module_runs_what_python_3_11_lacks(tmp_path: Path) -> None:
         array.array = Old
         folder = pathlib.Path(sys.argv[1])
         sys.path.insert(0, str(folder.parent))
-        for file in sorted((folder / "_internal").glob("*.py")):
-            importlib.import_module("creepaware._internal." + file.stem)
+        for file in sorted((folder / "_internal").rglob("*.py")):
+            importlib.import_module(".".join(file.relative_to(folder.parent).with_suffix("").parts))
         import creepaware.api"""
     done = subprocess.run([sys.executable, "-c", code, str(FOLDER)], cwd=tmp_path, capture_output=True,
                           encoding="utf-8", check=False)

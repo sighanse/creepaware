@@ -10,6 +10,7 @@ import pytest
 
 pcbnew = pytest.importorskip("pcbnew")   # comes with KiCad; without it this module is skipped
 from creepaware._internal import board_copper, board_files  # noqa: E402 (after the skip)
+from creepaware._internal.kicad import shapes  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not shutil.which("kicad-cli") or not shutil.which("pdftoppm"),
                                 reason="needs KiCad's plot, and poppler to turn it into pixels")
@@ -72,7 +73,7 @@ def test_what_kicad_plots_is_known_to_the_distance_check(name: str, tmp_path: Pa
     path = moved(name, tmp_path)
     known = pcbnew.SHAPE_POLY_SET()
     for both in board_copper.copper_of(board_files.load_board(path)).values():
-        known.BooleanAdd(both.get(pcbnew.F_Cu, pcbnew.SHAPE_POLY_SET()))
+        known.BooleanAdd(both.get(pcbnew.F_Cu, shapes.Area()).raw)
     known.Inflate(pcbnew.FromMM(NEAR), pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, 1000)
     black = list(plotted(path))
     assert len(black) * DOT ** 2 > 1   # mm²: it is there at all

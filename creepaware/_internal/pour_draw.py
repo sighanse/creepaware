@@ -5,10 +5,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from creepaware._internal.board_model import LAYERS
-from creepaware._internal.geometry import Polygon
+from creepaware._internal.geometry import Polygon, nm
+from creepaware._internal.kicad import board as kb
+from creepaware._internal.kicad import writer
 from creepaware._internal.own_pours import pours
 from creepaware._internal.pour_plan import MIN_PIECE, Plan
-from creepaware._internal.pour_shape import pieces, shape_of
+from creepaware._internal.pour_shape import shape_of
 from creepaware._internal.sigroute import Router
 from creepaware._internal.smooth_edges import Circle
 
@@ -21,39 +23,19 @@ def draw(board: Any, router: Router, net: str, planned: Plan, rings: Sequence[Po
 
     rings: the board's outline, then its cut-outs.
     """
-    import pcbnew
-
-    grid = router.grid
-    dia, drill = (pcbnew.FromMM(size) for size in router.rules.via(net))
-    spots = [pcbnew.VECTOR2I(*(pcbnew.FromMM(v) for v in grid.centre(c))) for c in planned.vias]
-    whole: list[Circle] = [((p.x, p.y), dia // 2) for p in spots]   # no cut of the smoothing goes into a via
-    whole += [((v.GetPosition().x, v.GetPosition().y), v.GetWidth(pcbnew.F_Cu) // 2) for v in board.GetTracks()
-              if isinstance(v, pcbnew.PCB_VIA) and v.GetNetname() == net]
-    code, zones = board.FindNet(net), 0
+    dia, drill = router.rules.via(net)
+    spots, zones = [router.grid.centre(c) for c in planned.vias], 0
+    whole: list[Circle] = [((nm(x), nm(y)), nm(dia) // 2) for x, y in spots]   # no cut of the smoothing goes into a via
+    whole += [(v.at, v.width(kb.TOP) // 2) for v in kb.tracks(board) if isinstance(v, kb.Via) and v.net == net]
     # KiCad wants another priority where zones of one net overlap; those of other nets never do: the plan avoids them
-    taken = {zone.GetAssignedPriority() for zone in pours(board) if zone.GetNetname() == net}
+    taken = {zone.priority for zone in pours(board) if zone.net == net}
     level = next(n for n in range(len(taken) + 1) if n not in taken)
     for layer in LAYERS:
-        for piece in pieces(shape_of(router, net, layer, planned.cells[layer], rings, whole)):
-            if piece.Area() < MIN_PIECE * 1e12:   # nm2
+        for piece in shape_of(router, net, layer, planned.cells[layer], rings, whole).pieces():
+            if piece.size < MIN_PIECE * 1e12:   # nm2
                 continue
-            zone = pcbnew.ZONE(board)
-            zone.SetLayer((pcbnew.F_Cu, pcbnew.B_Cu)[layer])
-            zone.SetNet(code)
-            zone.Outline().BooleanAdd(piece)
-            zone.SetAssignedPriority(level)
-            zone.SetMinThickness(pcbnew.FromMM(MIN_THICK))
-            zone.SetLocalClearance(0)     # the outline keeps the distances; the board's rules hold on top
-            zone.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
-            zone.SetZoneName(f"{net} pour, {SIDES[layer]}")
-            board.Add(zone)
+            writer.add_pour(board, net, layer, piece, f"{net} pour, {SIDES[layer]}", level, MIN_THICK)
             zones += 1
     for spot in spots:
-        via = pcbnew.PCB_VIA(board)
-        via.SetPosition(spot)
-        via.SetWidth(dia)
-        via.SetDrill(drill)
-        via.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu)
-        via.SetNet(code)
-        board.Add(via)
+        writer.add_via(board, net, spot, dia, drill)
     return zones

@@ -28,6 +28,7 @@ from pathlib import Path
 
 from creepaware import __version__
 from creepaware._internal import BESIDE, board_settings, fitness, sigsearch
+from creepaware._internal.kicad import board as kb
 from creepaware._internal.plain_rules import PART, plain_rules, unquoted
 
 FOLDER = Path(__file__).parents[1]   # what Python is given to run a command: creepaware/, links in it as they are
@@ -205,9 +206,8 @@ def boards_in(words: Iterable[str], folder: Path) -> Iterator[Path]:
 def computer() -> list[str]:
     """Return the versions of all that takes part, one per line."""
     try:
-        import pcbnew
-        kicad = pcbnew.GetBuildVersion()
-        said = fitness.caution(pcbnew.GetMajorMinorVersion())
+        kicad = kb.build()
+        said = fitness.caution(kb.version())
     except ImportError as e:
         kicad, said = f"not found by this Python ({e})", ""
     lib, what = sigsearch.load()

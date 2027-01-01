@@ -13,6 +13,8 @@ from creepaware._internal import board_copper, gap_check, kicad_cli, notices, pr
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.board_files import FILLED, copy_rules, fresh, load_board
 from creepaware._internal.errors import BoardError
+from creepaware._internal.geometry import mm
+from creepaware._internal.kicad import board as kb
 
 DRC_TIMEOUT = 1800      # s, one kicad-cli DRC run (a big poured board takes minutes)
 CAP = 199               # KiCad stops counting a type of violation there (some go on a little)
@@ -156,31 +158,18 @@ def open_nets(report: dict[str, Any], pcb: Path, nets: set[str],
     return out
 
 
-def pad_groups(board: Any, nets: Collection[str]) -> dict[str, list[list[Any]]]:
+def pad_groups(board: Any, nets: Collection[str]) -> dict[str, list[list[kb.Pad]]]:
     """Return per net its pads in groups that copper joins, as KiCad sees it with the zones as they are filled."""
-    pads: dict[str, list[Any]] = {}
-    for pad in board.GetPads():
-        if pad.GetNetname() in nets and pad.IsOnCopperLayer():
-            pads.setdefault(pad.GetNetname(), []).append(pad)
-    board.BuildConnectivity()
-    return {net: joined_groups(board.GetConnectivity(), found) for net, found in pads.items()}
+    pads: dict[str, list[kb.Pad]] = {}
+    for pad in kb.pads(board):
+        if pad.net in nets and pad.layers:
+            pads.setdefault(pad.net, []).append(pad)
+    return kb.joined_groups(board, pads)
 
 
-def joined_groups(joined: Any, things: list[Any]) -> list[list[Any]]:
-    """Return pads, tracks and vias of one net in groups that copper joins; joined: KiCad's connectivity, built."""
-    out, left = [], things
-    while left:
-        near = {left[0].m_Uuid.AsString(), *(i.m_Uuid.AsString() for i in joined.GetConnectedItems(left[0]))}
-        out.append([t for t in left if t.m_Uuid.AsString() in near])
-        left = [t for t in left if t.m_Uuid.AsString() not in near]
-    return out
-
-
-def _at_pad(pad: Any) -> dict[str, object]:
+def _at_pad(pad: kb.Pad) -> dict[str, object]:
     """Return where a pad is, as place() does."""
-    import pcbnew
-    return {"at": f"Pad {pad.GetNumber()} [{pad.GetNetname()}] of {pad.GetParentFootprint().GetReference()}",
-            "x_mm": pcbnew.ToMM(pad.GetX()), "y_mm": pcbnew.ToMM(pad.GetY())}
+    return {"at": f"Pad {pad.number} [{pad.net}] of {pad.part.name}", "x_mm": mm(pad.at[0]), "y_mm": mm(pad.at[1])}
 
 
 def place(item: dict[str, Any]) -> dict[str, object]:
@@ -285,14 +274,14 @@ def against(start: Any, pcb: Path, book: kr.RuleBook, degree: int, known: Distan
     start: the board as it was, loaded; its pours don't count.
     """
     board = load_board(pcb)
-    full = [z for z in board_copper.zones_of(board) if board_copper.filled(*z)]   # KiCad leaves some empty for good
+    full = [z for z in board_copper.zones_of(board) if z[0].filled(z[1])]   # KiCad leaves some empty for good
     bad = [g for g in gap_check.check(board, book, full, degree) if not g.part]
     if bad:
         progress.say("the board as it was, without pours:", stage=True)
     old = gap_check.check(start, book, [], degree) if bad else []
     before = [any(gap_check.same_place(g, o) for o in old) for g in bad]
     new = [g for g, was in zip(bad, before, strict=True) if not was]
-    pours = {z.GetNetname() for z, _layer in full} & {n for g in new if g.kind == gap_check.CREEPAGE
+    pours = {z.net for z, _layer in full} & {n for g in new if g.kind == gap_check.CREEPAGE
                                                       for n in (g.net, g.other)}
     return replace(known, new=new, before=[g for g, was in zip(bad, before, strict=True) if was],
                    how=gap_check.method_of(board, degree), pours=sorted(pours))
