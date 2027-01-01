@@ -208,7 +208,7 @@ def joints_of(board: Any, report: dict[str, Any], net: str, pads: Iterable[str],
     apart = named(report.get("unconnected_items", []))
     whole: dict[str, dict[str, int]] = {pad: {} for pad in pads}
     some = dict.fromkeys(whole, 0)
-    for key, pad, layer, zones in _in_pour(board, net, whole):
+    for key, pad, layer, zones in in_pour(board, net, whole):
         widths: list[float] = []
         name = kb.layer_name(board, layer)
         for zone in zones:
@@ -242,14 +242,14 @@ def cut_loose(board: Any, net: str, moved: Iterable[str], lost: set[str]) -> set
         for layer in thing.layers:
             pieces[layer] += [piece for zone in zones if zone.on(layer)
                               for piece in zone.fill(layer).pieces() if thing.touches(piece, layer)]
-    return {key for key, pad, layer, _zones in _in_pour(board, net, moved) if key in lost or any(
+    return {key for key, pad, layer, _zones in in_pour(board, net, moved) if key in lost or any(
         pad.touches(piece, layer, nm(NEAR)) for piece in pieces[layer])}
 
 
 def promised(board: Any, net: str, pads: Iterable[str], book: kr.RuleBook) -> dict[str, dict[float, Joint]]:
     """Return how each of these pads would be joined at each of ANGLES, by where its spokes end on this filled board."""
     parts: dict[str, dict[float, dict[str, list[float]]]] = {pad: {angle: {} for angle in ANGLES} for pad in pads}
-    for key, pad, layer, zones in _in_pour(board, net, parts):
+    for key, pad, layer, zones in in_pour(board, net, parts):
         ends, name = [], kb.layer_name(board, layer)
         for zone in zones:
             gap, width = relief(pad, zone, book, name)
@@ -266,18 +266,43 @@ def promised(board: Any, net: str, pads: Iterable[str], book: kr.RuleBook) -> di
     return {pad: {angle: joint(layers) for angle, layers in at.items()} for pad, at in parts.items()}
 
 
+def missing(pad: kb.Pad, layer: int, zones: Iterable[kb.Zone], book: kr.RuleBook, name: str) -> list[Area]:
+    """Return where each spoke of a pad that isn't whole would meet the pour, a spoke wide and as deep as a thin neck.
+
+    zones: those the pad lies in on this layer, filled; name: the layer's. Nothing for a pad joined without relief.
+    """
+    best: list[Area] | None = None   # by the zone that joins the pad best
+    for zone in zones:
+        gap, width = relief(pad, zone, book, name)
+        fill = zone.fill(layer)
+        ring = _around(pad, layer, RING[0] * gap, RING[1] * gap)
+        sizes = [size / 1e12 / (width * (RING[1] - RING[0]) * gap) for size in ring.common(fill).outline_sizes()]
+        if max(sizes, default=0.0) >= SOLID:
+            return []
+        landing = _around(pad, layer, gap, gap + max(mm(zone.least_width), END))
+        bars = [(ring.common(bar), landing.common(bar))
+                for bar in _bars(pad, layer, width, pad.spoke_degrees, landing)]
+        gone = [spot for spoke, spot in bars if spoke.common(fill).size < WHOLE * spoke.size]
+        if best is None or len(gone) < len(best):
+            best = gone
+    return best or []
+
+
 def _landing(pad: kb.Pad, layer: int, copper: Area, width: float, angle: float) -> list[float]:
     """Return the part of the width of each spoke of a pad at this angle that ends on the copper given."""
-    (x, y), half, (x0, y0, x1, y1) = pad.middle(layer), nm(width / 2), copper.box
-    # from the pad's middle: the copper may be one small piece on one side
+    return [bar.common(copper).size / 1e12 / (width * END) for bar in _bars(pad, layer, width, angle, copper)]
+
+
+def _bars(pad: kb.Pad, layer: int, width: float, angle: float, near: Area) -> Iterator[Area]:
+    """Yield the spokes of a pad at this angle as bars from its middle past all of near."""
+    (x, y), half, (x0, y0, x1, y1) = pad.middle(layer), nm(width / 2), near.box
+    # from the pad's middle: near may be one small piece on one side
     far = 2 * (max(x, x1) - min(x, x0) + max(y, y1) - min(y, y0))
-    start, out = math.radians(angle) + pad.radians, []
+    start = pad.spoke_radians(layer, angle)
     for k in range(FULL):
         ux, uy = math.cos(start + k * math.tau / FULL), -math.sin(start + k * math.tau / FULL)   # KiCad's y goes down
-        spoke = polygon((int(x + ux * along - uy * side), int(y + uy * along + ux * side))
-                        for along, side in ((0, -half), (far, -half), (far, half), (0, half)))
-        out.append(spoke.common(copper).size / 1e12 / (width * END))
-    return out
+        yield polygon((int(x + ux * along - uy * side), int(y + uy * along + ux * side))
+                      for along, side in ((0, -half), (far, -half), (far, half), (0, half)))
 
 
 def relief(pad: kb.Pad, zone: kb.Zone, book: kr.RuleBook, layer: str) -> tuple[float, float]:
@@ -302,7 +327,7 @@ def _touch(zone: kb.Zone, pad: kb.Pad) -> bool:
     return any(pad.on(layer) and pad.touches(zone.outline, layer) for layer in zone.layers)
 
 
-def _in_pour(board: Any, net: str, pads: Iterable[str]) -> Iterator[tuple[str, kb.Pad, int, list[kb.Zone]]]:
+def in_pour(board: Any, net: str, pads: Iterable[str]) -> Iterator[tuple[str, kb.Pad, int, list[kb.Zone]]]:
     """Yield the id of each of these pads, the pad, and each layer where it lies in zones of net, with those zones."""
     zones, wanted = [z for z in pours(board) if z.net == net], set(pads)
     for pad in kb.pads(board):

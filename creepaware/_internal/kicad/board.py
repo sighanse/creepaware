@@ -6,6 +6,7 @@ made anew at each call. Coordinates and lengths are whole nanometres, y goes dow
 from __future__ import annotations
 
 import functools
+import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, TypeVar
 
@@ -208,6 +209,17 @@ class Pad(Drilled):
     def spoke_degrees(self) -> float:
         """Return the angle of its thermal spokes."""
         return float(self.raw.GetThermalSpokeAngleDegrees())
+
+    def spoke_radians(self, layer: int, degrees: float) -> float:
+        """Return which way its first spoke points on the board at an angle set for its spokes.
+
+        KiCad counts that angle the other way round for every shape that isn't round; test_thermal_spokes.py has it
+        draw them all.
+        """
+        shape, (wide, high) = self.raw.GetShape(layer), self.extent(layer)
+        circle = shape == pcbnew.PAD_SHAPE_CIRCLE or (shape == pcbnew.PAD_SHAPE_OVAL and wide == high)
+        way = 1 if circle else -1
+        return float(self.radians + way * math.radians(degrees))
 
     def turn_spokes(self, degrees: float) -> None:
         """Set the angle of its thermal spokes."""

@@ -244,6 +244,10 @@ pour's edge. `pour` turns the spokes of such a pad to where more of them reach t
   angle or goes back. So do the pads round one that is still joined too weakly.
 - A pad also goes back if turning it would cut off a piece of the pour, even where another angle has more spokes.
 - Pads of one part with the same number turn together. Only pads of the poured net turn.
+- A pad that still has fewer than four is listed with what stands where the missing ones would meet the pour, such as
+  `C3.2 top: 3 of 4; a track of +12V`. Move that, and the pad gets its spoke. `the pour ends there` means that nothing is near:
+  the pour's edge is there for another reason, such as copper on the other side of a slot. Fewer spokes are no fault in themselves;
+  `pour` ends with 1 only where KiCad finds too few.
 
 **The result** is filled and judged as in `route`: KiCad's DRC may find nothing new, every pad of the net must be joined, and the
 filled copper must keep the distances. Otherwise it ends with 1, but still writes the board so that you can look at it. A pad stays
@@ -400,7 +404,7 @@ moving or changing a part helps there.
 | `nearest` | `check --distances`: per two net classes and distance required, the nearest place, or `more_than_mm`. Own pads that a part's rule accepts are only under `gaps` |
 | `drc` | `check --drc`: how many `errors` (missing connections among them), `warnings`, `cosmetic` and `excluded` ones; the types under `not_all_counted` and `ignored`; and per error or warning under `faults` its `type`, `severity`, `text`, `x_mm`, `y_mm` |
 | `net_classes`, `pairs` | `rules`: the nets of each class; what is required between two nets, and by which rule |
-| `zones`, `stitching_vias`, `spokes_turned` | `pour`: what was drawn, and per pad (`U1.3`) the new angle of its spokes in degrees. `not_joined`: the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
+| `zones`, `stitching_vias`, `spokes_turned` | `pour`: what was drawn, and per pad (`U1.3`) the new angle of its spokes in degrees. `few_spokes`: the pads with fewer than four whole `spokes` on a `side`, and `why`, a cause for each missing one. `not_joined`: the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
 | `nets` | `route`: per net, complete or not, and `why`: `cause`, `spots` with `room_mm`, `needed_mm`, `missing_mm` and `rules`, `nets_in_way`, `advice`, `text` |
 
 **In `failed`** stand these words:
