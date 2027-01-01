@@ -203,7 +203,8 @@ doesn't carry off the heat the pad's thermal spokes are there to keep.
 **Thermal spokes:** KiCad draws four a pad and drops those that meet no copper, near the pour's edge for example. `pour` looks
 at twelve angles for every pad, turns its spokes to where most of them should reach the pour, and says which it turned. KiCad
 then fills the board again, up to four times, and the spokes are counted: a pad that got fewer than expected tries another
-angle or goes back, and so do the pads round one that is left too weakly joined. Pads of one part with the same number turn
+angle or goes back, and so do the pads round one that is left too weakly joined. A pad whose spoke holds a piece of the pour
+that would else be cut loose goes back too, even where another angle has more spokes. Pads of one part with the same number turn
 together. A pad that gains nothing keeps its angle, and only pads of the poured net turn.
 
 **The result** is filled and judged as in `route`: KiCad's DRC may find nothing new, every pad of the net must be joined, and the

@@ -183,6 +183,13 @@ def test_spokes_are_promised_where_copper_is(orientation: float) -> None:
     assert got[(straight + 45) % 90] == Joint({"F.Cu": 0}, True, 0)
 
 
+def test_a_spoke_is_promised_where_its_copper_is_all_there_is() -> None:
+    """One small piece on one side of a pad is found as well as copper all round it."""
+    board = pad_in_zone(1, width=0.7)
+    pad = next(iter(board.GetPads())).m_Uuid.AsString()
+    assert thermal_spokes.promised(board, "GND", [pad], book())[pad][0.0].whole == {"F.Cu": 1}
+
+
 def test_cut_spokes_decide_between_equals() -> None:
     """KiCad asks for two spokes and takes cut ones, so they count where the whole ones are as many."""
     assert turned(5.0, a={5.0: Joint({"F.Cu": 1}, False, 1), 0.0: Joint({"F.Cu": 1}, False, 2)}) == {"a": 0.0}
@@ -217,6 +224,30 @@ def test_only_the_neighbours_of_a_pad_left_too_weak_go_back() -> None:
         back = turns.angles["next"] == 5.0
         turns.counted({"far": good, "next": joint(2, 2) if back else good, "lost": joint(1, 1) if back else taken})
     assert turns.best() == {"far": 0.0, "next": 5.0, "lost": 5.0}
+
+
+def test_a_pin_that_cut_copper_loose_goes_back_at_once() -> None:
+    """The spoke it had held a piece of the pour: it keeps its angle from then on, and the other pin keeps its gain."""
+    own = {"a": 5.0, "a2": 5.0, "b": 5.0}
+    turns = thermal_spokes.Turns([["a", "a2"], ["b"]], dict.fromkeys(own, (0.0, 0.0)), own,
+                                 dict.fromkeys(own, joint(3, 3)), {pad: {0.0: joint(4, 4)} for pad in own})
+    assert turns.next()
+    assert set(turns.angles.values()) == {0.0}
+    turns.counted(dict.fromkeys(own, joint(4, 4)), 1, {"a"})
+    assert turns.next()
+    assert turns.angles == {"a": 5.0, "a2": 5.0, "b": 0.0}
+    turns.counted({"a": joint(3, 3), "a2": joint(3, 3), "b": joint(4, 4)})
+    assert not turns.next()
+    assert turns.best() == {"a": 5.0, "a2": 5.0, "b": 0.0}
+
+
+def test_loose_copper_counts_before_spokes() -> None:
+    """The board with every spoke and a piece cut loose is worse than one with a weak joint."""
+    turns = thermal_spokes.Turns([["a"]], {"a": (0.0, 0.0)}, {"a": 5.0}, {"a": joint(1, 1, weak=True)},
+                                 {"a": {0.0: joint(4, 4)}})
+    assert turns.next()
+    turns.counted({"a": joint(4, 4)}, 1)
+    assert turns.best() == {"a": 5.0}
 
 
 def test_a_board_that_only_loses_stays_as_it_was(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -279,3 +310,51 @@ def test_a_pad_gets_more_spokes(tmp_path: Path) -> None:
     _report, turned = thermal_spokes.fill(path, "GND", book())
     assert before < counted(pcbnew.LoadBoard(str(path)))[0]["F.Cu"]
     assert list(turned) == ["C1.1"]
+
+
+def with_a_finger(path: Path) -> None:
+    """Write a board where C1.1 has 3 spokes at 0 degrees and 4 at 45, and the one to the right joins C2.1 to the rest.
+
+    C2.1 lies at the end of a finger of the zone, with slots along it that reach C1.1's gap. A notch takes the spoke up.
+    """
+    board = pad_in_zone(0)
+    part, zone = next(iter(board.GetFootprints())), next(iter(board.Zones()))
+    next(iter(part.Pads())).SetThermalSpokeAngleDegrees(0)
+    other = part.Duplicate(False).Cast()
+    other.SetReference("C2")
+    other.Move(pcbnew.VECTOR2I_MM(12, 0))
+    board.Add(other)
+    shape = zone.Outline()
+    shape.RemoveAllContours()
+    shape.NewOutline()
+    for x, y in ((-6, -6), (-0.4, -6), (-0.4, -1.8), (0.4, -1.8), (0.4, -6), (6, -6), (6, -1), (1.7, -1),
+                 (1.7, -0.5), (9, -0.5), (9, -3), (15, -3), (15, 3), (9, 3), (9, 0.5), (1.7, 0.5),
+                 (1.7, 1), (6, 1), (6, 6), (-6, 6)):
+        shape.Append(pcbnew.FromMM(x), pcbnew.FromMM(y))
+    edge = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_RECT)
+    edge.SetLayer(pcbnew.Edge_Cuts)
+    edge.SetStart(pcbnew.VECTOR2I_MM(-20, -20))
+    edge.SetEnd(pcbnew.VECTOR2I_MM(20, 20))
+    board.Add(edge)
+    board.Save(str(path))
+
+
+@pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="needs kicad-cli to fill")
+def test_no_copper_is_cut_loose_for_a_spoke(tmp_path: Path) -> None:
+    """The pad that holds the finger keeps its three spokes, though it would get four at 45 degrees."""
+    path = tmp_path / "finger.kicad_pcb"
+    with_a_finger(path)
+    assert not gap_check.fill(path)["unconnected_items"]
+    pads = {part.GetReference(): next(iter(part.Pads())).m_Uuid.AsString()
+            for part in pcbnew.LoadBoard(str(path)).GetFootprints()}
+    thermal_spokes.turn(path, {pads["C1"]: 45.0})
+    assert gap_check.fill(path)["unconnected_items"]   # the trap is one
+    board = pcbnew.LoadBoard(str(path))
+    assert len(thermal_spokes.loose(board, "GND")) == 1
+    assert thermal_spokes.cut_loose(board, "GND", [pads["C1"]], {pads["C2"]}) == {pads["C1"]}   # the finger is near it
+    assert not thermal_spokes.cut_loose(board, "GND", [], {pads["C2"]})   # only what was turned is to blame
+
+    with_a_finger(path)
+    report, turned = thermal_spokes.fill(path, "GND", book())
+    assert not report["unconnected_items"]
+    assert "C1.1" not in turned

@@ -7,6 +7,10 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+### Fixed
+- `pour` no longer turns a pad's thermal spokes away from a piece of the pour that hangs on them. It took the angle with the most
+  spokes, which could cut such a piece loose: the command then ended with `NOT JOINED`, never with a pass.
+- `pour` finds the best angle also for a pad with copper on one side only, where it could miss a spoke.
 
 ## [0.3.0] - 2026-12-31
 ### Added

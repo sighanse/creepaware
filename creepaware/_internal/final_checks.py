@@ -163,14 +163,16 @@ def pad_groups(board: Any, nets: Collection[str]) -> dict[str, list[list[Any]]]:
         if pad.GetNetname() in nets and pad.IsOnCopperLayer():
             pads.setdefault(pad.GetNetname(), []).append(pad)
     board.BuildConnectivity()
-    joined = board.GetConnectivity()
-    out: dict[str, list[list[Any]]] = {}
-    for net, found in pads.items():
-        left = found
-        while left:
-            near = {left[0].m_Uuid.AsString(), *(i.m_Uuid.AsString() for i in joined.GetConnectedItems(left[0]))}
-            out.setdefault(net, []).append([p for p in left if p.m_Uuid.AsString() in near])
-            left = [p for p in left if p.m_Uuid.AsString() not in near]
+    return {net: joined_groups(board.GetConnectivity(), found) for net, found in pads.items()}
+
+
+def joined_groups(joined: Any, things: list[Any]) -> list[list[Any]]:
+    """Return pads, tracks and vias of one net in groups that copper joins; joined: KiCad's connectivity, built."""
+    out, left = [], things
+    while left:
+        near = {left[0].m_Uuid.AsString(), *(i.m_Uuid.AsString() for i in joined.GetConnectedItems(left[0]))}
+        out.append([t for t in left if t.m_Uuid.AsString() in near])
+        left = [t for t in left if t.m_Uuid.AsString() not in near]
     return out
 
 
