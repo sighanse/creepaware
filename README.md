@@ -82,7 +82,7 @@ verdict on both: nothing wrong found
 |---|---|
 | see which distances your rules require | `rules BOARD` |
 | check a board, however it was routed | `check BOARD --drc` (with KiCad's own rule check, the DRC) |
-| see the faults in KiCad | `check BOARD --mark out/marked.kicad_pcb` (a copy with each place marked; from 0.4.0) |
+| see the faults in KiCad | `check BOARD --mark out/marked.kicad_pcb` (a copy with each place marked) |
 | know how near two nets come | `check BOARD LINE GND` |
 | route the signals | `route BOARD` (into a copy, which is then checked) |
 | pour ground | `pour BOARD` (into a copy, which is then checked) |

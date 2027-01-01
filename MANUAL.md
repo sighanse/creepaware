@@ -432,8 +432,8 @@ only repeats their fields; for `check` it is accepted gaps, the `path` of each g
 in colour, the measured way between them as a black line, the distance required as a circle, and the text of the screen; the
 others get their number and text. Any browser opens the file.
 
-**`check --mark FILE.kicad_pcb`** (from 0.4.0) writes a copy of the board to open in KiCad, with the same places and numbers marked. Each has
-a circle as large as the distance required and the measured way as a line; the list of numbers with the text of the screen stands
+**`check --mark FILE.kicad_pcb`** writes a copy of the board to open in KiCad, with the same places and numbers marked. Each has a
+circle as large as the distance required and the measured way as a line; the list of numbers with the text of the screen stands
 right of the board. With `--drc` KiCad's errors are marked too.
 - The marks are on a user layer called `creepaware`, one that the board didn't use. Hide the layer to see the board without them.
 - Fix the places in your own board, not in the copy: the next run writes the copy anew. Outside `out/` that needs `--overwrite`.
