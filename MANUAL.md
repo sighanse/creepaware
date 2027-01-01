@@ -306,6 +306,11 @@ that repeat it (`--order N`). It stops when nothing is open, or when only pads a
 can reach. Each try takes about as long as the first run. It helps most without `--negotiate`; with `--auto` it runs on the best
 grid.
 
+**Tidying:** when the nets are done, each one is routed once more, as what forced it into a detour may be gone by then. Its lines
+are then straightened: fewer bends, and ends that meet the pads at multiples of 45°. A change is only kept if every distance is
+still kept, no pad comes loose, and a ground pour would not fall into more pieces. It makes a run longer, on a dense
+board up to about twice as long. `--no-tidy` leaves it out.
+
 **Thinner tracks:** `--neck NET=MM` lets a net you name be thinner where its full width doesn't fit. It keeps its full width
 everywhere else, and the lengths left thin are printed. Tracks never get thinner without this option. Don't name mains or
 high-current nets: a thin piece runs hotter, and nothing here checks that. The command warns when a piece stays thin on a net

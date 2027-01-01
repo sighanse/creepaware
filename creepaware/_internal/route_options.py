@@ -120,6 +120,8 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--tries", type=_jobs, nargs="?", const=TRIES, default=0, metavar="N",
                     help="when pads stay open, route again in up to N other orders (default %(const)s) and keep the "
                     "best; each takes as long as the first run. Not done where only fixed parts are in the way")
+    ap.add_argument("--no-tidy", action="store_true", help="leave the tracks as they were found: without it each net "
+                    "is routed once more at the end and its lines are straightened, where every distance is kept")
     json_report.add_options(ap, "complete nets, whole planes and the reasons' text (their fields say the same)")
     ap.add_argument("--no-drc", action="store_true", help="skip KiCad's DRC of the result and the check of its safety "
                     "distances with the pours filled")
