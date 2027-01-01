@@ -46,3 +46,21 @@ GitHub runs the same on every pull request, without KiCad: run the tests with Ki
   the line with **Measure your boards again**. `MANUAL.md` says what a version may change.
 - How a release is made: `RELEASING.md`.
 - Your change is published under the MIT licence (`LICENSE`).
+
+## The tests
+The tests are in the repository, not in the zip of a release. `python -m pytest creepaware/tests` runs them all.
+
+Some make boards at random. Each of these can also be run alone, over as many boards as you like; give the first and the last
+number:
+
+| `python -m creepaware.tests.` | What it does |
+|---|---|
+| `test_random_boards 0 200` | Routes boards with parts, cut-outs and every kind of rule the router reads, and lets KiCad's DRC judge them. About 20 minutes per 60 boards on one processor |
+| `test_random_pours 0 100` | Routes such boards, pours ground on them and lets KiCad's DRC judge the result, its creepage check included. About 12 s each |
+| `test_random_gaps 0 500` | Measures boards with the distance check and with a second calculation that shares no code with it |
+| `test_nearest 0 100` | The same for the nearest places of `check BOARD NET NET` and `--distances`, which are farther apart |
+| `test_random_rules 0 200` | Puts pairs of copper under random rules and compares the distance read here with the one KiCad's DRC names. About 2 s each |
+| `test_turned_boards 0 200` | Moves, turns and flips boards and renames their nets: the distances must stay the same. Add a board file of your own at the end to test that |
+| `test_damaged_files 0 200` | Cuts off and scrambles the board, project and rule files: the commands must stop with a message or give a verdict. It lists every damage after which fewer places are too close, for you to judge |
+
+`test_examples.py` routes six of KiCad's own example boards (package `kicad-demos`, or their folder in `KICAD_DEMOS`).

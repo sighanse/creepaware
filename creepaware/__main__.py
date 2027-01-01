@@ -90,7 +90,8 @@ def main(argv: list[str]) -> int:
     except Exception as e:  # noqa: BLE001 (any fault of ours: Python would end with 1, which check uses for a verdict)
         if isinstance(e, ModuleNotFoundError) and e.name == "pcbnew":
             print(f"this Python ({sys.executable}) has no pcbnew, KiCad's own module. Run creepaware with the Python "
-                  "that KiCad 10 uses: there, python -c 'import pcbnew' says nothing", file=sys.stderr)
+                  "that KiCad 10 uses: there, python -c 'import pcbnew' says nothing. KiCad 11 has no pcbnew and "
+                  "can't be used yet", file=sys.stderr)
             return 2
         if isinstance(e, importlib.import_module("creepaware._internal.errors").BoardError):   # while loading
             _stopped(str(e))

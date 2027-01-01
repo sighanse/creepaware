@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import shutil
 from collections.abc import Iterable
 from pathlib import Path
@@ -30,19 +31,31 @@ def need_file(path: Path, what: str) -> Path:
     return path
 
 
+def _by_newer_kicad(text: bytes) -> str:
+    """Return what to do about a board file that a newer KiCad than this one saved, "" for any other."""
+    found = re.match(rb'\s*\(kicad_pcb\b[^"]{,200}"[^"]{,80}"\)\s*\(generator_version "(\d{1,4})\.(\d{1,4})"', text)
+    here = kb.version()
+    if not found or (int(found[1]), int(found[2])) <= tuple(int(n) for n in here.split(".")[:2]):
+        return ""
+    saved = f"{int(found[1])}.{int(found[2])}"
+    return (f"KiCad {saved} saved it, and this is KiCad {here}. Make a copy for this one with the newer KiCad: "
+            f"kicad-cli pcb downgrade --target {here} --output COPY.kicad_pcb BOARD.kicad_pcb")
+
+
 def load_board(pcb: Path) -> Any:
     """Return a board file as a pcbnew board; raise BoardError when there is none or KiCad can't read it."""
     if not pcb.is_file():
         raise BoardError(f"no such board: {pcb}")
+    text = b""
     try:
         text = pcb.read_bytes().strip()
         if text.startswith(b"(") and not text.endswith(b")"):   # KiCad 10 hangs on one that ends inside a layer list
             raise BoardError(f"KiCad can't read {pcb}: the file is cut off, its last closing bracket is missing")
         board = kb.load(str(pcb))
     except (OSError, RuntimeError) as e:   # what KiCad's own errors arrive as
-        raise BoardError(f"KiCad can't read {pcb}: {e}") from None
+        raise BoardError(f"KiCad can't read {pcb}: {_by_newer_kicad(text) or e}") from None
     if board is None:   # KiCad 10 says no more than this of a file that is no board
-        raise BoardError(f"KiCad can't read {pcb}: not a board, or a damaged one")
+        raise BoardError(f"KiCad can't read {pcb}: {_by_newer_kicad(text) or 'not a board, or a damaged one'}")
     try:
         need_one_line("net", kb.net_names(board))
         need_one_line("part", (part.name for part in kb.parts(board)))

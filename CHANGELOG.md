@@ -7,6 +7,10 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+
+## [0.3.1] - 2027-01-01
+**Needs KiCad 10.** KiCad 11 no longer has the Python module that creepaware is built on.
+
 ### Changed
 - `check` is much faster on a board with a big pour: 18 s instead of 84 s on the board it was made for. It grows only the part
   of a pour that is near the other net; the distances are the same.
@@ -14,9 +18,11 @@ that is too close.
   with every fill in between.
 
 ### Fixed
-- `pour` no longer turns a pad's thermal spokes away from a piece of the pour that hangs on them. It took the angle with the most
-  spokes, which could cut such a piece loose: the command then ended with `NOT JOINED`, never with a pass.
+- `pour` no longer turns a pad's thermal spokes when that cuts off a piece of the pour. It took the angle with the most spokes, and
+  could then end with `NOT JOINED`; it never gave a wrong pass.
 - `pour` finds the best angle also for a pad with copper on one side only, where it could miss a spoke.
+- A board saved by a newer KiCad is called that, no longer "not a board, or a damaged one", and the message says how to make a
+  copy that KiCad 10 can read.
 
 ## [0.3.0] - 2026-12-31
 ### Added

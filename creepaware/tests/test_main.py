@@ -79,7 +79,8 @@ def test_what_could_steer_the_terminal_is_spelt_out() -> None:
     assert out.getvalue() == "a\\x1b[2Jb\\x0dc\\u202ed\\u061ce\\u200ff\n"
 
 
-@pytest.mark.parametrize(("missing", "said"), [("pcbnew", "has no pcbnew"), ("numpy", "nothing here is a verdict")])
+@pytest.mark.parametrize(("missing", "said"), [("pcbnew", "KiCad 11 has no pcbnew"),
+                                               ("numpy", "nothing here is a verdict")])
 def test_a_python_without_kicads_module_is_told_so(missing: str, said: str, monkeypatch: pytest.MonkeyPatch,
                                                    capsys: pytest.CaptureFixture[str]) -> None:
     """That is the wrong Python, no fault of ours; any other missing module is one. Neither ends with 1, a verdict."""
