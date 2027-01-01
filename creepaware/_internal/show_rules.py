@@ -17,10 +17,11 @@ from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from creepaware._internal import drawings, fitness, gap_check, json_report, notices
+from creepaware._internal import fitness, gap_check, json_report, notices
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.board_files import load_board
 from creepaware._internal.errors import as_exit
+from creepaware._internal.kicad import board as kb
 from creepaware._internal.net_choice import find
 
 WHAT = {"clearance": "through the air", "creepage": "along the surface"}   # the distances between nets
@@ -184,8 +185,8 @@ def main(argv: list[str] | None = None) -> int:
     book, board = gap_check.read_rules(args.pcb), load_board(args.pcb)
     nets = sorted(gap_check.nets_of(board))
     parts: dict[str, set[str]] = {}
-    for part in sorted(board.GetFootprints(), key=lambda f: str(f.GetReference())):
-        parts.setdefault(drawings.ref_of(part), set()).update(p.GetNetname() for p in part.Pads())
+    for part in sorted(kb.parts(board), key=lambda part: part.name):
+        parts.setdefault(part.ref, set()).update(pad.net for pad in part.pads)
     classes: dict[str, list[str]] = {}
     if args.nets:
         a, b = (find(n, nets) for n in args.nets)

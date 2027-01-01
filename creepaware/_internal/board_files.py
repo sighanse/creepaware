@@ -8,11 +8,13 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from creepaware._internal import BESIDE, drawings
+from creepaware._internal import BESIDE
 from creepaware._internal.board_copper import NO_NET
 from creepaware._internal.board_model import Route
 from creepaware._internal.errors import BoardError
 from creepaware._internal.geometry import Pt, arc_middle
+from creepaware._internal.kicad import board as kb
+from creepaware._internal.kicad import writer
 from creepaware._internal.kicad_rules import need_one_line
 from creepaware._internal.router_rules import BoardRules
 
@@ -30,27 +32,25 @@ def need_file(path: Path, what: str) -> Path:
 
 def load_board(pcb: Path) -> Any:
     """Return a board file as a pcbnew board; raise BoardError when there is none or KiCad can't read it."""
-    import pcbnew
-
     if not pcb.is_file():
         raise BoardError(f"no such board: {pcb}")
     try:
         text = pcb.read_bytes().strip()
         if text.startswith(b"(") and not text.endswith(b")"):   # KiCad 10 hangs on one that ends inside a layer list
             raise BoardError(f"KiCad can't read {pcb}: the file is cut off, its last closing bracket is missing")
-        board = pcbnew.LoadBoard(str(pcb))
+        board = kb.load(str(pcb))
     except (OSError, RuntimeError) as e:   # what KiCad's own errors arrive as
         raise BoardError(f"KiCad can't read {pcb}: {e}") from None
     if board is None:   # KiCad 10 says no more than this of a file that is no board
         raise BoardError(f"KiCad can't read {pcb}: not a board, or a damaged one")
     try:
-        need_one_line("net", (str(name) for name in board.GetNetsByName()))
-        need_one_line("part", (f.GetReference() for f in board.GetFootprints()))
-        need_one_line("pad", (p.GetNumber() for f in board.GetFootprints() for p in f.Pads()))
-        need_one_line("zone", (z.GetZoneName() for z in drawings.zones(board)))
+        need_one_line("net", kb.net_names(board))
+        need_one_line("part", (part.name for part in kb.parts(board)))
+        need_one_line("pad", (pad.number for pad in kb.pads(board)))
+        need_one_line("zone", (zone.name for zone in kb.zones(board)))
     except ValueError as e:
         raise BoardError(f"{pcb}: {e}") from None
-    if odd := next((n for n in map(str, board.GetNetsByName()) if n.startswith(NO_NET)), None):
+    if odd := next((n for n in kb.net_names(board) if n.startswith(NO_NET)), None):
         raise BoardError(f"{pcb}: a net is called {odd!r}, as copper without a net is here: rename it")
     centre_arcs(board)
     return board
@@ -63,24 +63,21 @@ def centre_arcs(board: Any) -> None:
     polygon of the arc, from which distances are measured, then lies elsewhere. Raise BoardError for a track with half a
     circle or more on one side of the point: KiCad's Gerber files hold another arc than its DRC looks at.
     """
-    import pcbnew
-
-    for arc in board.GetTracks():
-        if isinstance(arc, pcbnew.PCB_ARC):
-            if (middle := _off_centre(arc, arc.GetMid())) is None:
-                x, y = pcbnew.ToMM(arc.GetStart())
-                raise BoardError(f"the arc track from {x:.3f}, {y:.3f} (net {arc.GetNetname()}) is stored so that "
+    for arc in kb.tracks(board):
+        if isinstance(arc, kb.Arc):
+            if (middle := _off_centre(arc)) is None:
+                x, y = (v / 1e6 for v in arc.start)
+                raise BoardError(f"the arc track from {x:.3f}, {y:.3f} (net {arc.net}) is stored so that "
                                  "KiCad's Gerber files hold another arc than its DRC checks: draw it again")
-            arc.SetMid(pcbnew.VECTOR2I_MM(*middle))
-    for item in (*board.GetDrawings(), *(i for part in board.GetFootprints() for i in part.GraphicalItems())):
-        if (isinstance(item, pcbnew.PCB_SHAPE) and item.GetShape() == pcbnew.SHAPE_T_ARC
-                and (middle := _off_centre(item, item.GetArcMid()))):   # KiCad settles the odd ones as it loads them
-            item.SetArcGeometry(item.GetStart(), pcbnew.VECTOR2I_MM(*middle), item.GetEnd())
+            arc.bend(middle)
+    for item in (*kb.drawings(board), *(item for part in kb.parts(board) for item in part.drawn)):
+        if item.is_arc and (middle := _off_centre(item)):   # KiCad settles the odd ones as it loads them
+            item.bend(middle)
 
 
-def _off_centre(arc: Any, mid: Any) -> Pt | None:
-    """Return where the point mid on an arc belongs (mm), itself when it is close enough; None: see arc_middle()."""
-    start, at, end = ((p.x / 1e6, p.y / 1e6) for p in (arc.GetStart(), mid, arc.GetEnd()))
+def _off_centre(arc: kb.Arc | kb.Drawn) -> Pt | None:
+    """Return where the point that gives an arc its bulge belongs (mm), itself when close enough. None: arc_middle()."""
+    start, at, end = ((x / 1e6, y / 1e6) for x, y in (arc.start, arc.mid, arc.end))
     middle = at if start == end else arc_middle(start, at, end)
     return at if middle and math.dist(at, middle) <= OFF_CENTRE else middle
 
@@ -127,34 +124,16 @@ def check_out(out: Path, inputs: Iterable[Path], overwrite: bool, files: Iterabl
 
 def write_routes(board: Any, routes: dict[str, Route], rules: BoardRules) -> tuple[int, int]:
     """Add the routes' tracks and vias to a pcbnew board; return (tracks, vias) added."""
-    import pcbnew
-
-    def vec(x: float, y: float) -> Any:
-        return pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y))
-
     n_t = n_v = 0
     for net, route in routes.items():
-        nc = board.FindNet(net)
         for layer, cap in route.tracks:
             if (cap.x1, cap.y1) == (cap.x2, cap.y2):
                 continue
-            t = pcbnew.PCB_TRACK(board)
-            t.SetStart(vec(cap.x1, cap.y1))
-            t.SetEnd(vec(cap.x2, cap.y2))
-            t.SetWidth(pcbnew.FromMM(2 * cap.r))
-            t.SetLayer(pcbnew.F_Cu if layer == 0 else pcbnew.B_Cu)
-            t.SetNet(nc)
-            board.Add(t)
+            writer.add_track(board, net, layer, ((cap.x1, cap.y1), (cap.x2, cap.y2)), 2 * cap.r)
             n_t += 1
         dia, drill = rules.via(net)
         for v in route.vias:
-            via = pcbnew.PCB_VIA(board)
-            via.SetPosition(vec(v.x, v.y))
-            via.SetWidth(pcbnew.FromMM(dia))
-            via.SetDrill(pcbnew.FromMM(drill))
-            via.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu)
-            via.SetNet(nc)
-            board.Add(via)
+            writer.add_via(board, net, (v.x, v.y), dia, drill)
             n_v += 1
     return n_t, n_v
 
@@ -165,7 +144,7 @@ def save(board: Any, source: Path, out: Path) -> None:
     An older board of that name would then still be there, and be judged instead of this one.
     """
     out.parent.mkdir(parents=True, exist_ok=True)
-    if not board.Save(str(fresh(out))):   # KiCad raises nothing
+    if not kb.save(board, str(fresh(out))):   # KiCad raises nothing
         raise BoardError(f"KiCad could not write {out}: is the disk full, or the folder read-only?")
     copy_rules(source, out)
 

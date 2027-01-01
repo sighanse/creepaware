@@ -16,6 +16,8 @@ from creepaware._internal import drawings, surface
 from creepaware._internal import gap_check as gc
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.errors import BoardError
+from creepaware._internal.kicad import board as kb
+from creepaware._internal.kicad import shapes
 
 RULES = """(version 1)
 (rule "mains to the rest" (condition "A.NetClass == 'Mains' && B.NetClass != 'Mains'")
@@ -193,7 +195,7 @@ def test_only_the_named_part_may_be_closer(monkeypatch: pytest.MonkeyPatch) -> N
     def parts_at(ref: str, pitch: float) -> list[str]:
         board = board_with(("HOT", "F", 10, 50), ("GND", "F", 90, 50))
         add_part(board, ref, ("HOT", 40, 50), ("GND", 40 + pitch, 50))
-        monkeypatch.setattr(bc, "filled", lambda _zone, _layer: True)
+        monkeypatch.setattr(kb.Zone, "filled", lambda _zone, _layer: True)
         zone = pcbnew.ZONE(board)
         zone.SetLayer(pcbnew.F_Cu)
         zone.SetNet(board.FindNet("GND"))
@@ -245,7 +247,7 @@ def test_zones_of_a_part_and_dimensions_are_copper() -> None:
     zone.SetZoneName("inside")
     part.Add(zone)
     board.Add(part)
-    assert [z.GetZoneName() for z, _layer in bc.zones_of(board)] == ["inside"]
+    assert [z.name for z, _layer in bc.zones_of(board)] == ["inside"]
     part.SetReference("U7")
     with pytest.raises(BoardError, match=r"not filled: inside \(of U7\)"):
         bc.copper_of(board)
@@ -374,7 +376,7 @@ def round_board(*centres: float) -> Any:
 def test_any_shape_of_board_but_one_board() -> None:
     """A round board has an area; two boards in one file, or none, are refused."""
     pcbnew = pytest.importorskip("pcbnew")
-    assert bc.outline(round_board(0)).Area() == pytest.approx(math.pi * pcbnew.FromMM(20) ** 2, rel=1e-3)
+    assert bc.outline(round_board(0)).size == pytest.approx(math.pi * pcbnew.FromMM(20) ** 2, rel=1e-3)
     for board, says in ((round_board(0, 50), "2 separate boards"), (round_board(), "not closed")):
         with pytest.raises(BoardError, match=says):
             bc.outline(board)
@@ -422,31 +424,30 @@ def test_copper_all_round_a_net_is_measured_to_its_inner_edge(x: float, ring: st
 
 def test_shortcuts_find_the_same_pieces_as_growing_the_whole_net() -> None:
     """Growing the simpler net first, and only the copper near a piece, changes no piece and no distance."""
-    pcbnew = pytest.importorskip("pcbnew")
+    pytest.importorskip("pcbnew")
     rng = random.Random(3)  # noqa: S311 (test data, not a secret)
     mm = 1_000_000
 
-    def copper(boxes: int) -> Any:
+    def copper(boxes: int) -> shapes.Area:
         """Return some boxes of 0.2 to 6 mm on a board of 60 mm."""
-        out = pcbnew.SHAPE_POLY_SET()
+        out = []
         for _ in range(boxes):
             x, y = rng.randrange(60 * mm), rng.randrange(60 * mm)
-            out.Append(surface.box_of(x, y, x + rng.randrange(mm // 5, 6 * mm), y + rng.randrange(mm // 5, 6 * mm)))
-        out.Simplify()
-        return out
+            out.append(shapes.rectangle(x, y, x + rng.randrange(mm // 5, 6 * mm), y + rng.randrange(mm // 5, 6 * mm)))
+        return shapes.side_by_side(out).merged()
     nets = {f"n{i}": {0: copper(boxes)} for i, boxes in enumerate((40, 1, 3, 1, 12, 2))}
     close, met, none = bc.close_pieces(nets), 0, 0
     for a, b in itertools.permutations(nets, 2):
         for need in (0.7, 3.0):
             one, two = nets[a][0], nets[b][0]
-            want = bc.spots(bc.meet(one, two, need))
+            want = bc.meet(one, two, need).pieces()
             got = close(a, b, 0, need)
             assert [surface.edges(p) for p in got] == [surface.edges(p) for p in want]
             met, none = met + bool(got), none + (not got)
             for piece in got:
                 low, _at = bc.distance(one, piece, need)
-                assert not bc.meet(one, piece, low - 0.001).OutlineCount() or low == 0
-                assert bc.meet(one, piece, low + bc.SLACK + 0.001).OutlineCount()
+                assert not bc.meet(one, piece, low - 0.001) or low == 0
+                assert bc.meet(one, piece, low + bc.SLACK + 0.001)
     assert met > 10   # both answers were tried
     assert none > 3
 
@@ -457,36 +458,31 @@ def test_a_pour_is_not_grown_whole_for_a_small_net(monkeypatch: pytest.MonkeyPat
     pcbnew = pytest.importorskip("pcbnew")
     mm, sizes, grown = 1_000_000, [], bc.grown
 
-    def spot(x: int, y: int) -> Any:
+    def spot(x: int, y: int) -> shapes.Area:
         """Return a piece of copper 2 mm wide."""
         if not round_:
-            return surface.box_of(x - mm, y - mm, x + mm, y + mm)
+            return shapes.rectangle(x - mm, y - mm, x + mm, y + mm)
         out = pcbnew.SHAPE_POLY_SET()
         pcbnew.PCB_VIA(pcbnew.BOARD()).TransformShapeToPolygon(out, pcbnew.F_Cu, 0, bc.ARC, pcbnew.ERROR_OUTSIDE)
         out.Inflate(mm - out.BBox().GetWidth() // 2, pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, bc.ARC)
         out.Move(pcbnew.VECTOR2I(x, y))
-        return out
+        return shapes.Area(out)
 
-    def noted(shape: Any, grow: float) -> Any:
-        sizes.append(shape.TotalVertices())
+    def noted(shape: shapes.Area, grow: float) -> shapes.Area:
+        sizes.append(shape.corners)
         return grown(shape, grow)
 
-    pour = pcbnew.SHAPE_POLY_SET()
-    for k in range(400):
-        pour.Append(spot(5 * mm * (k % 20), 5 * mm * (k // 20)))
+    pour = shapes.side_by_side(spot(5 * mm * (k % 20), 5 * mm * (k // 20)) for k in range(400))
     small = spot(47_500_000, 47_500_000)   # in the middle of four of them
     monkeypatch.setattr(bc, "grown", noted)
     close = bc.close_pieces({"pour": {0: pour}, "small": {0: small}})
     assert not close("pour", "small", 0, 0.45)
     assert not close("small", "pour", 0, 0.45)
     assert len(close("small", "pour", 0, 3.0)) == 4
-    near = pcbnew.SHAPE_POLY_SET()
-    for piece in close("pour", "small", 0, 3.0):
-        near.Append(piece)
-    assert max(sizes) < pour.TotalVertices() / 20
+    near = shapes.side_by_side(close("pour", "small", 0, 3.0))
+    assert max(sizes) < pour.corners / 20
     whole = bc.meet(pour, small, 3.0)   # grows it all
-    near.BooleanXor(whole)
-    assert near.Area() < 1e-4 * whole.Area()
+    assert near.less(whole).size + whole.less(near).size < 1e-4 * whole.size
 
 
 # ------------------------------------------------- added after faults planted in gap_check.py went unnoticed
@@ -614,7 +610,7 @@ def test_an_emptied_zone_is_not_filled(has: bool, pieces: int, full: bool) -> No
     """KiCad says a zone has fills after they were taken out: only copper counts."""
     fill = types.SimpleNamespace(OutlineCount=lambda: pieces)
     zone = types.SimpleNamespace(HasFilledPolysForLayer=lambda _layer: has, GetFilledPolysList=lambda _layer: fill)
-    assert bc.filled(zone, 0) is full
+    assert kb.Zone(zone).filled(0) is full
 
 
 def test_exactly_enough_beside_a_slot_passes() -> None:
@@ -792,7 +788,7 @@ def test_a_text_longer_than_its_box_counts() -> None:
     board.Add(box)
     (_net, _side, shape, part), = drawings.on_copper(board)
     assert part == ""
-    assert pcbnew.ToMM(shape.BBox().GetWidth()) > 4
+    assert shape.box[2] - shape.box[0] > 4_000_000
 
 
 def test_a_rule_that_fits_nothing_is_named() -> None:

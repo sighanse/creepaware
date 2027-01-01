@@ -46,7 +46,6 @@ from pathlib import Path
 from typing import Any
 
 from creepaware._internal import board_copper, exact_check, fitness, gap_check, kicad_verdict
-from creepaware._internal.board_copper import filled as zone_filled
 from creepaware._internal.board_files import load_board
 from creepaware._internal.board_model import LAYERS, Board, Obstacle, Pad, Route
 from creepaware._internal.board_reader import read_board, reserved
@@ -55,6 +54,7 @@ from creepaware._internal.final_checks import drc
 from creepaware._internal.gap_check import Gap
 from creepaware._internal.geometry import Capsule, Circle, Polygon, arc_points
 from creepaware._internal.grid import Grid
+from creepaware._internal.kicad import board as kb
 from creepaware._internal.kicad_rules import RuleBook
 from creepaware._internal.kicad_verdict import Fault, Verdict
 from creepaware._internal.net_choice import PLANE_NETS, PLANE_TRACK, default_nets, find_planes, select_nets
@@ -98,10 +98,15 @@ class OpenBoard:
         return list(exact_check.check(self.model, routes, self.rules))
 
 
+def zone_filled(zone: Any, layer: int) -> bool:
+    """Return True if a pcbnew zone has copper on a layer: KiCad says "has fills" of an emptied zone too."""
+    return kb.Zone(zone).filled(layer)
+
+
 def _load(pcb: Path) -> Any:
     """Return a board file as a pcbnew board; raise BoardError for one with copper layers these tools don't see."""
     board = load_board(pcb)
-    if inner := fitness.inner_layers(board):
+    if inner := kb.inner_layers(board):
         raise BoardError(f"{pcb} has {len(inner) + 2} copper layers; these tools see only the top and the bottom")
     return board
 

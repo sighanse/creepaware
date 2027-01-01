@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Any
 
 from creepaware._internal import notices
+from creepaware._internal.kicad import board as kb
 
 KICAD = 10          # the major version the tools are tried with
 TRIED_ON = "linux"  # sys.platform
@@ -27,17 +27,10 @@ def caution(version: str) -> str:
 
 def warn() -> None:
     """Say what on this computer hasn't been tried."""
-    import pcbnew
-    if text := caution(pcbnew.GetMajorMinorVersion()):
+    if text := caution(kb.version()):
         notices.warn(text)
     if sys.platform != TRIED_ON:   # a note: as a warning, --strict could never pass there
         print("note: tried on Linux only so far", file=sys.stderr)
-
-
-def inner_layers(board: Any) -> list[str]:
-    """Return the names of a board's inner copper layers."""
-    import pcbnew
-    return [board.GetLayerName(x) for x in board.GetEnabledLayers().CuStack() if x not in (pcbnew.F_Cu, pcbnew.B_Cu)]
 
 
 def refusal(inner: list[str], ignore: bool) -> str:

@@ -14,6 +14,7 @@ from pathlib import Path
 from creepaware import __version__
 from creepaware._internal import gap_check, json_report
 from creepaware._internal.gap_check import CREEPAGE, Gap, Method
+from creepaware._internal.kicad import board as kb
 from creepaware._internal.nearest import REACH, Row
 
 RECORD = "This is a record of a measurement, not an approval of the board."
@@ -69,10 +70,9 @@ def _fenced(text: str) -> list[str]:
 def text(board: Path, rows: Sequence[Row], gaps: Sequence[Gap], how: Method, classes: Mapping[str, Sequence[str]],
          warnings: Sequence[str], pours: str) -> str:
     """Return the file. pours: how the copper zones were filled."""
-    import pcbnew
     bad, fine = [g for g in gaps if not g.part], [g for g in gaps if g.part]
     rules, when = board.with_suffix(".kicad_dru"), datetime.datetime.now().astimezone()
-    kicad = str(pcbnew.GetBuildVersion())
+    kicad = kb.build()
     named = [f"- **{_plain(name)}:** {_plain(', '.join(nets)) or 'no net of the board'}"
              for name, nets in classes.items()]
     return "\n".join([

@@ -12,8 +12,9 @@ from creepaware._internal import explain as ex
 from creepaware._internal import walls as wl
 from creepaware._internal.board_model import Board, Obstacle
 from creepaware._internal.exact_check import check, track_break
-from creepaware._internal.geometry import Capsule, Circle, Polygon, Pt
+from creepaware._internal.geometry import Capsule, Circle, Polygon, Pt, nm
 from creepaware._internal.grid import Grid
+from creepaware._internal.kicad import shapes
 from creepaware._internal.sigroute import Router
 from creepaware.tests.test_sigroute import FlatRules, board, pad
 
@@ -150,20 +151,11 @@ def test_never_longer_through_the_air_than_measured(edge: tuple[Pt, ...], cuts: 
     """Against surface.py: never longer, and hardly shorter where the straight line meets no board."""
     pcbnew: Any = pytest.importorskip("pcbnew")
     from creepaware._internal import surface
-    area = pcbnew.SHAPE_POLY_SET()
-    for k, ring in enumerate((edge, *cuts)):
-        chain = pcbnew.SHAPE_LINE_CHAIN()
-        for x, y in ring:
-            chain.Append(pcbnew.FromMM(x), pcbnew.FromMM(y))
-        chain.SetClosed(True)
-        if k:
-            area.AddHole(chain, 0)
-        else:
-            area.AddOutline(chain)
+    area = shapes.piece_of([[(nm(x), nm(y)) for x, y in ring] for ring in (edge, *cuts)])
     real, walls = surface.Surface(area, THICK, 1.0), wl.Walls([[edge, *cuts]], THICK)
     rng, met = random.Random(7), 0  # noqa: S311 (places to try, not crypto)
 
-    def spot(low: float, high: float) -> tuple[Circle, Any]:
+    def spot(low: float, high: float) -> tuple[Circle, shapes.Area]:
         """Return a round piece of copper of 0.4 mm and the same as a KiCad shape."""
         x, y = rng.uniform(low, high), rng.uniform(1, 19)
         shape = pcbnew.SHAPE_POLY_SET()
@@ -172,7 +164,7 @@ def test_never_longer_through_the_air_than_measured(edge: tuple[Pt, ...], cuts: 
         track.SetEnd(pcbnew.VECTOR2I_MM(x, y))
         track.SetWidth(pcbnew.FromMM(0.4))
         track.TransformShapeToPolygon(shape, pcbnew.F_Cu, 0, 1000, pcbnew.ERROR_INSIDE)
-        return Circle(x, y, 0.2), shape
+        return Circle(x, y, 0.2), shapes.Area(shape)
 
     for _ in range(150):
         (one, a), (two, b) = spot(5.0, 8.2) if edge is NOTCHED or cuts else spot(0.5, 4), spot(0.5, 15)
@@ -193,20 +185,11 @@ def test_never_longer_than_measured_on_the_board(cuts: tuple[tuple[Pt, ...], ...
     """Against surface.py, which measures the finished board: never longer, and close to it with nothing in between."""
     pcbnew: Any = pytest.importorskip("pcbnew")
     from creepaware._internal import surface
-    area = pcbnew.SHAPE_POLY_SET()
-    for k, ring in enumerate((EDGE, *cuts)):
-        chain = pcbnew.SHAPE_LINE_CHAIN()
-        for x, y in ring:
-            chain.Append(pcbnew.FromMM(x), pcbnew.FromMM(y))
-        chain.SetClosed(True)
-        if k:
-            area.AddHole(chain, 0)
-        else:
-            area.AddOutline(chain)
+    area = shapes.piece_of([[(nm(x), nm(y)) for x, y in ring] for ring in (EDGE, *cuts)])
     real, walls = surface.Surface(area, THICK, 1.0), wl.Walls([[EDGE, *cuts]], THICK)
     rng, met = random.Random(5), 0  # noqa: S311 (places to try, not crypto)
 
-    def copper(low: float, high: float) -> tuple[Capsule, Any]:
+    def copper(low: float, high: float) -> tuple[Capsule, shapes.Area]:
         """Return a track of 0.4 mm and the same as a KiCad shape."""
         x, y, turn, long = rng.uniform(low, high), rng.uniform(1, 19), rng.uniform(0, math.tau), rng.uniform(0, 3)
         x2, y2 = (min(max(v, low), high) for v in (x + long * math.cos(turn), y + long * math.sin(turn)))
@@ -216,7 +199,7 @@ def test_never_longer_than_measured_on_the_board(cuts: tuple[tuple[Pt, ...], ...
         track.SetWidth(pcbnew.FromMM(0.4))
         shape = pcbnew.SHAPE_POLY_SET()
         track.TransformShapeToPolygon(shape, pcbnew.F_Cu, 0, 1000, pcbnew.ERROR_INSIDE)
-        return Capsule(x, y, x2, min(max(y2, 1.0), 19.0), 0.2), shape
+        return Capsule(x, y, x2, min(max(y2, 1.0), 19.0), 0.2), shapes.Area(shape)
 
     for _ in range(60):
         (one, a), (two, b) = copper(5.5, 8.5) if cuts else copper(0.5, 4), copper(0.5, 8.5)

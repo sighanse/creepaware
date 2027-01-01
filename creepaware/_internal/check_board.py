@@ -40,6 +40,7 @@ from creepaware._internal import (
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.board_files import load_board
 from creepaware._internal.errors import BoardError, as_exit
+from creepaware._internal.kicad import board as kb
 from creepaware._internal.net_choice import find
 
 
@@ -95,7 +96,7 @@ def read(args: argparse.Namespace, folder: Path) -> Input:
     fitness.warn()
     book = gap_check.read_rules(args.pcb) if args.nets else gap_check.rules_of(args.pcb)
     board = load_board(args.pcb)
-    inner = fitness.inner_layers(board)
+    inner = kb.inner_layers(board)
     if why := fitness.refusal(inner, args.ignore_inner_layers):
         raise BoardError(why)
     zones, pours = None, "none"
@@ -105,7 +106,7 @@ def read(args: argparse.Namespace, folder: Path) -> Input:
         file = folder / args.pcb.name
         print("zones filled anew in a copy; the board file is as it was")
         pours = "filled anew in a copy"
-    elif any(bc.filled(*z) for z in bc.zones_of(board)):
+    elif any(zone.filled(layer) for zone, layer in bc.zones_of(board)):
         print("pours measured as they were last filled and saved; after a change of rules or parts use --fill")
         pours = "as they were last filled and saved"
     return Input(board, book, zones, inner, pours, file, said)

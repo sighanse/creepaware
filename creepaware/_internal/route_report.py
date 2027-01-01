@@ -91,5 +91,5 @@ def draw(args: argparse.Namespace, made: Routed, pads: list[Pad], new: Iterable[
     shown += [picture.Problem("KiCad DRC, new", kind, *places[0]) for kind, places in new if places]
     shown += open_places(made.why, pads)
     shown += [picture.of_gap(g, "Too close before routing") for g in (far.before if far else [])]
-    full = [z for z in board_copper.zones_of(board) if board_copper.filled(*z)]
+    full = [z for z in board_copper.zones_of(board) if z[0].filled(z[1])]
     picture.write(args.picture, picture.draw(board, f"{args.pcb.name}, routed", shown, full))

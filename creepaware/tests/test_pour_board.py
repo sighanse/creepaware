@@ -202,7 +202,7 @@ def star(corners: int, turned: bool = False) -> Polygon:
                                                  for a in range(942))), star(9 * 2), star(9 * 2, turned=True)])
 def test_widened_covers_the_distance_and_hardly_more(shape: Circle | Capsule | Polygon, by: float) -> None:
     """Every point nearer than the distance lies in the wider shape, none much farther off does."""
-    rng, wide = random.Random(1), widened(shape, by)  # noqa: S311 (test points)
+    rng, wide = random.Random(1), widened(shape, by).raw  # noqa: S311 (test points)
     for _ in range(4000):
         x, y = rng.uniform(-4, 7), rng.uniform(-4, 7)
         away, inside = distance(shape, x, y), wide.Contains(pcbnew.VECTOR2I_MM(x, y))
@@ -219,4 +219,4 @@ def test_a_round_edge_of_many_sides_is_widened_at_once() -> None:
     """A zone's outline may have thousands of short sides: the wider one has no more corners for that."""
     ring = Polygon(tuple((20 * math.cos(k * math.tau / 3600), 20 * math.sin(k * math.tau / 3600))
                          for k in range(3600)))
-    assert widened(ring, 4.0).TotalVertices() <= 2 * 3600
+    assert widened(ring, 4.0).corners <= 2 * 3600

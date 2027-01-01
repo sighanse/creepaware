@@ -13,44 +13,46 @@ How near the nearest one is doesn't hang on any of this: it is measured first, o
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
 from creepaware._internal import board_copper as bc
 from creepaware._internal import surface
+from creepaware._internal.geometry import nm
+from creepaware._internal.kicad.shapes import Area
 
 STEPS = 16   # between nothing and the distance asked
-Pair = tuple[Any, Any]          # a piece of each of the two
+Pair = tuple[Area, Area]          # a piece of each of the two
 Path = tuple[surface.Stop, ...]
 
 
 class Found(NamedTuple):
-    """A place: the gap and how much more it may be (mm), where it is (VECTOR2I), and the way between the two."""
+    """A place: the gap and how much more it may be (mm), where it is (KiCad's units), and the way between the two."""
 
     gap: float
     slack: float
-    at: Any
+    at: tuple[float, float]
     path: Path
 
 
-def pairs(one: Any, two: Any, near: float) -> Iterator[Pair]:
+def pairs(one: Area, two: Area, near: float) -> Iterator[Pair]:
     """Yield the pieces of two shapes that lie within near (mm) of each other, each with each."""
-    for piece in bc.spots(bc.meet(two, one, near)):
-        for other in bc.spots(bc.meet(piece, two, near)):
+    for piece in bc.meet(two, one, near).pieces():
+        for other in bc.meet(piece, two, near).pieces():
             yield piece, other
 
 
 def _touch(a: Pair, b: Pair) -> bool:
     """Return True if two pairs have copper of both shapes in common."""
-    return all(not bc.apart(x, y, 0) and bc.common(x, y).OutlineCount() for x, y in zip(a, b, strict=True))
+    return all(x.may_meet(y, 0) and x.common(y) for x, y in zip(a, b, strict=True))
 
 
-def straight(one: Any, two: Any, at: Any, layer: int = 0) -> Path:
+def straight(one: Area, two: Area, at: tuple[float, float], layer: int = 0) -> Path:
     """Return the straight way between two shapes at the place distance() gave: its ends. layer: 0 top, 1 bottom."""
-    end = surface.foot(two, *surface.foot(one, *surface.foot(two, at.x, at.y)))
+    end = surface.foot(two, *surface.foot(one, *surface.foot(two, *at)))
     return (*surface.foot(one, *end), layer), (*end, layer)
 
 
-def apart(one: Any, two: Any, below: float, asked: float, layer: int = 0) -> Iterator[tuple[Found, Pair]]:
+def apart(one: Area, two: Area, below: float, asked: float, layer: int = 0) -> Iterator[tuple[Found, Pair]]:
     """Yield each place where two shapes known to be closer than below (mm) are closer than asked, with its pieces.
 
     When they are not that close anywhere, the nearest place is all.
@@ -61,7 +63,7 @@ def apart(one: Any, two: Any, below: float, asked: float, layer: int = 0) -> Ite
         return
     before: list[Pair] = []
     step, found = asked / STEPS, False
-    one = bc.common(surface.around(two, asked), one)   # a whole pour is slow to grow
+    one = surface.around(two, asked).common(one)   # a whole pour is slow to grow
     for k in range(int(gap / step) + 1, STEPS + 1):
         now = list(pairs(one, two, min(k * step, asked - bc.ROUND)))
         for pair in now:
@@ -74,15 +76,13 @@ def apart(one: Any, two: Any, below: float, asked: float, layer: int = 0) -> Ite
         yield Found(gap, bc.SLACK, at, straight(one, two, at, layer)), (one, two)
 
 
-def _of_way(way: surface.Way, place: Any) -> Found:
+def _of_way(way: surface.Way, place: Area) -> Found:
     """Return a way as a place; place: the copper it leads to, for one that has no point of its own."""
-    import pcbnew
-    middle = place.BBox().Centre()
-    x, y = way.at or (middle.x, middle.y)
-    return Found(way.mm, bc.ROUND, pcbnew.VECTOR2I(round(x), round(y)), way.path)
+    x, y = way.at or place.middle
+    return Found(way.mm, bc.ROUND, (round(x), round(y)), way.path)
 
 
-def _ways(ground: surface.Surface, one: Any, two: Any, below: float, asked: float, through: bool) -> Iterator[Found]:
+def _ways(ground: surface.Surface, one: Area, two: Area, below: float, asked: float, through: bool) -> Iterator[Found]:
     """Yield the places between two shapes near a wall, or on two sides of the board: as measured() does for one."""
     limit = below - bc.ROUND
     first = ground.way(bc.meet(two, one, below), two, limit, through)
@@ -111,9 +111,7 @@ def _ways(ground: surface.Surface, one: Any, two: Any, below: float, asked: floa
 
 def _ends_in(path: Path, pieces: Pair) -> bool:
     """Return True if a way leads from one of two pieces to the other."""
-    import pcbnew
-    return all(piece.Collide(pcbnew.VECTOR2I(round(x), round(y)), pcbnew.FromMM(bc.SLACK))
-               for piece, (x, y, _side) in zip(pieces, path, strict=True))
+    return all(piece.reaches(x, y, nm(bc.SLACK)) for piece, (x, y, _side) in zip(pieces, path, strict=True))
 
 
 def _named(found: Found, sides: tuple[int, int]) -> Found:
@@ -121,7 +119,8 @@ def _named(found: Found, sides: tuple[int, int]) -> Found:
     return found._replace(path=tuple((x, y, sides[side]) for x, y, side in found.path))
 
 
-def through_air(ground: surface.Surface, one: Any, two: Any, below: float, asked: float, start: int) -> Iterator[Found]:
+def through_air(ground: surface.Surface, one: Area, two: Area, below: float, asked: float,
+                start: int) -> Iterator[Found]:
     """Yield where shape one is closer than below (mm) through the air to shape two on the other side of the board.
 
     Every place closer than asked, by the pieces and by the opening, else the nearest. start: the side of one.
@@ -138,7 +137,7 @@ def through_air(ground: surface.Surface, one: Any, two: Any, below: float, asked
         yield _named(_of_way(way, two), sides)
 
 
-def measured(ground: surface.Surface, one: Any, places: Iterable[Any], below: float, asked: float,
+def measured(ground: surface.Surface, one: Area, places: Iterable[Area], below: float, asked: float,
              sides: tuple[int, int]) -> Iterator[Found]:
     """Yield where shape one is closer than below (mm) to each of places.
 

@@ -114,7 +114,8 @@ def as_near(copper: board_copper.Copper, nets: frozenset[str], side: str, gap: f
     if not nets <= copper.keys():   # copper without a net, which has another name here
         return False
     layer, spot = (pcbnew.F_Cu if side == "top" else pcbnew.B_Cu), pcbnew.VECTOR2I_MM(*at)
-    far: list[float] = sorted(pcbnew.ToMM(math.sqrt(copper[net][layer].SquaredDistance(spot, False))) for net in nets)
+    far: list[float] = sorted(pcbnew.ToMM(math.sqrt(copper[net][layer].raw.SquaredDistance(spot, False)))
+                              for net in nets)
     return far[0] <= NEAR and far[-1] <= gap + 2 * NEAR
 
 

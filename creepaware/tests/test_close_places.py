@@ -4,7 +4,6 @@ from __future__ import annotations
 import itertools
 import math
 import random
-from typing import Any
 
 import pytest
 
@@ -14,6 +13,7 @@ from creepaware._internal import board_copper as bc  # noqa: E402 (after the ski
 from creepaware._internal import close_places, picture, surface  # noqa: E402
 from creepaware._internal import gap_check as gc  # noqa: E402
 from creepaware._internal import kicad_rules as kr  # noqa: E402
+from creepaware._internal.kicad import shapes  # noqa: E402
 from creepaware.tests.test_gap_check import OX, OY, add_part, board_with, creepages, cut, slot  # noqa: E402
 
 MM = 1_000_000
@@ -31,7 +31,7 @@ def long(g: gc.Gap, thick: float = 1.6) -> float:
                for (x1, y1, one), (x2, y2, two) in itertools.pairwise(g.path))
 
 
-def rounds(at: list[tuple[float, float, float]]) -> Any:
+def rounds(at: list[tuple[float, float, float]]) -> shapes.Area:
     """Return round pieces of copper (x, y, radius in mm) as one shape."""
     out = pcbnew.SHAPE_POLY_SET()
     for x, y, r in at:
@@ -39,7 +39,7 @@ def rounds(at: list[tuple[float, float, float]]) -> Any:
         for k in range(360):
             turn = math.radians(k)
             out.Append(round((x + r * math.cos(turn)) * MM), round((y + r * math.sin(turn)) * MM))
-    return out
+    return shapes.Area(out)
 
 
 @pytest.mark.parametrize("seed", range(12))
@@ -53,8 +53,8 @@ def test_every_two_pads_too_close_are_a_place(seed: int) -> None:
             pads.append(pad)
     need, one, two = rng.uniform(2, 7), pads[::2], pads[1::2]
     real = sorted(math.dist(a[:2], b[:2]) - a[2] - b[2] for a in one for b in two)
-    shape, ground = rounds(one), surface.Surface(surface.box_of(0, 0, 60 * MM, 40 * MM), 1.6, 1.0)
-    spots = bc.spots(bc.meet(shape, rounds(two), need - bc.ROUND))
+    shape, ground = rounds(one), surface.Surface(shapes.rectangle(0, 0, 60 * MM, 40 * MM), 1.6, 1.0)
+    spots = bc.meet(shape, rounds(two), need - bc.ROUND).pieces()
     found = sorted(close_places.measured(ground, shape, spots, need, need, (0, 0)), key=lambda p: p.gap)
     edge = 0.02   # mm, so near to what is asked either answer will do
     assert sum(d < need - edge for d in real) <= len(found) <= sum(d < need + edge for d in real)
@@ -119,7 +119,8 @@ def test_a_near_place_does_not_hide_one_at_a_slot() -> None:
 @pytest.mark.parametrize("asked", [9, 2])
 def test_far_places_are_looked_for_one_by_one(asked: float) -> None:
     """Looking further than what is asked tells every place too close, but of those that are fine only the nearest."""
-    pads, ground = rounds([(10, 10, 1), (10, 20, 1)]), surface.Surface(surface.box_of(0, 0, 40 * MM, 40 * MM), 1.6, 1.0)
-    line = surface.box_of(15 * MM, 5 * MM, 16 * MM, 25 * MM)
+    pads = rounds([(10, 10, 1), (10, 20, 1)])
+    ground = surface.Surface(shapes.rectangle(0, 0, 40 * MM, 40 * MM), 1.6, 1.0)
+    line = shapes.rectangle(15 * MM, 5 * MM, 16 * MM, 25 * MM)
     found = list(close_places.measured(ground, pads, [line], 9, asked, (0, 0)))
     assert [p.gap for p in found] == pytest.approx([4] * (2 if asked == 9 else 1), abs=0.03)

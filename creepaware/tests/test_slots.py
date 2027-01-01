@@ -15,6 +15,7 @@ from creepaware._internal.board_model import Board, Obstacle, Route
 from creepaware._internal.board_reader import NOTCH_OUT, SLOT_EASE, read_board, read_slots
 from creepaware._internal.exact_check import check, long_way
 from creepaware._internal.geometry import Capsule, Circle, Polygon, Pt
+from creepaware._internal.kicad.shapes import rectangle
 from creepaware._internal.router_settings import Settings
 from creepaware._internal.sigroute import Router
 from creepaware.tests.test_gap_check import OX, OY, board_with, cut
@@ -270,12 +271,12 @@ def circle(x: float, y: float, r: float) -> list[Pt]:
 
 def test_slots_read_from_a_board() -> None:
     """A 2 mm slot and a round cut-out count, a little smaller than drawn; a 0.8 mm slot is bridged by dirt."""
-    pcbnew = pytest.importorskip("pcbnew")
+    pytest.importorskip("pcbnew")
     board = board_with(("A", "F", 10, 10))
     cut(board, (40, 40), (42, 40), (42, 60), (40, 60))
     cut(board, (50, 40), (50.8, 40), (50.8, 60), (50, 60))
     cut(board, *circle(70, 50, 3))
-    slots = read_slots(board, pcbnew)
+    slots = read_slots(board)
     assert len(slots._slots) == 2
     ease = SLOT_EASE
     for slot, want in zip(sorted(slots._slots, key=lambda k: k.box), ((40, 40, 42, 60), (67, 47, 73, 53)), strict=True):
@@ -286,11 +287,11 @@ def test_slots_read_from_a_board() -> None:
 
 def test_the_pollution_degree_says_which_slots_count() -> None:
     """Slots of 0.8, 1.2 and 1.6 mm: all count at degree 1, only the widest at degree 3."""
-    pcbnew = pytest.importorskip("pcbnew")
+    pytest.importorskip("pcbnew")
     board = board_with(("A", "F", 10, 10))
     for x, wide in ((30, 0.8), (40, 1.2), (50, 1.6)):
         cut(board, (x, 40), (x + wide, 40), (x + wide, 60), (x, 60))
-    assert [len(read_slots(board, pcbnew, degree)._slots) for degree in (1, 2, 3)] == [3, 2, 1]
+    assert [len(read_slots(board, degree)._slots) for degree in (1, 2, 3)] == [3, 2, 1]
     assert [len(read_board(board, degree).slots._slots) for degree in (1, 2, 3)] == [3, 2, 1]
 
 
@@ -318,7 +319,7 @@ ELL = [(0.0, 0.0), (30.0, 0.0), (30.0, 9.0), (12.0, 9.0), (12.0, 20.0), (0.0, 20
 def test_a_notch_gives_room_and_its_open_side_none() -> None:
     """Two places beside a 2 mm wide, 8 mm deep notch: the way goes round its inner end, not over its mouth."""
     pcbnew = pytest.importorskip("pcbnew")
-    slots = read_slots(shaped(pcbnew, NOTCHED), pcbnew)
+    slots = read_slots(shaped(pcbnew, NOTCHED))
     a, b = (OX + 10, OY + 5) * 2, (OX + 16, OY + 5) * 2
     assert slots.way([a], [b], 99) == pytest.approx(2 * math.hypot(2, 3) + 2, abs=0.4)
     a, b = (OX + 10, OY + 0.5) * 2, (OX + 16, OY + 0.5) * 2   # the way round what is drawn outside would be shorter
@@ -331,7 +332,7 @@ def test_an_even_edge_makes_no_slot() -> None:
     square = [(0.0, 0.0), (30.0, 0.0), (30.0, 20.0), (0.0, 20.0)]
     dent = [(0.0, 0.0), (10.0, 0.0), (10.0, 0.4), (14.0, 0.4), (14.0, 0.0), *square[1:]]
     for outline in (square, circle(20, 20, 15), dent):
-        assert not read_slots(shaped(pcbnew, outline), pcbnew)
+        assert not read_slots(shaped(pcbnew, outline))
 
 
 @pytest.mark.parametrize("degree", [1, 2, 3])
@@ -345,15 +346,15 @@ def test_never_a_longer_way_than_the_check_measures(degree: int) -> None:
         board = shaped(pcbnew, outline, *holes)
         cut(board, *circle(rng.uniform(4, 9), rng.uniform(3, 7), 1.5))
         ground, slots = surface.Surface(board_copper.outline(board), 1.6, surface.GROOVES[degree]), read_slots(
-            board, pcbnew, degree)
+            board, degree)
         assert len(slots._slots) == 4
         for _ in range(120):
             a = rng.uniform(1, 29), rng.uniform(1, 19)
             b = a[0] + rng.uniform(-9, 9), a[1] + rng.uniform(-9, 9)
-            boxes = [surface.box_of(*(round((v + o) * 1e6) for v, o in ((x - .01, OX), (y - .01, OY),
-                                                                        (x + .01, OX), (y + .01, OY))))
+            boxes = [rectangle(*(round((v + o) * 1e6) for v, o in ((x - .01, OX), (y - .01, OY),
+                                                                          (x + .01, OX), (y + .01, OY))))
                      for x, y in (a, b)]
-            if any(gone.OutlineCount() for gone in (board_copper.common(box, ground.gone) for box in boxes)):
+            if any(box.common(ground.gone) for box in boxes):
                 continue   # not on the board
             cores = [[(OX + x, OY + y) * 2] for x, y in (a, b)]
             found = ground.way(boxes[0], boxes[1], 15.0)
@@ -392,12 +393,12 @@ def test_moves_beside_round_holes_keep_the_whole_way(cell: float) -> None:
 
 def test_a_slot_with_round_ends_stays_inside_the_drawn_one() -> None:
     """Fewer corners than drawn, and never a longer way than the drawn slot makes."""
-    pcbnew = pytest.importorskip("pcbnew")
+    pytest.importorskip("pcbnew")
     half = [math.pi * i / 24 for i in range(25)]
     ring = [(50 + math.cos(a), 60 + math.sin(a)) for a in half] + [(50 - math.cos(a), 40 - math.sin(a)) for a in half]
     board = board_with(("A", "F", 10, 10))
     cut(board, *ring)
-    read, drawn = read_slots(board, pcbnew), sl.Slots([[(x + OX, y + OY) for x, y in ring]])
+    read, drawn = read_slots(board), sl.Slots([[(x + OX, y + OY) for x, y in ring]])
     assert len(read._slots[0].corners) < len(ring)
     for y in (45.0, 50.0, 58.0):
         a, b = [(OX + 46, OY + y) * 2], [(OX + 54, OY + y) * 2]

@@ -25,6 +25,7 @@ from creepaware._internal import kicad_rules as kr  # noqa: E402
 from creepaware._internal.board_model import Obstacle  # noqa: E402
 from creepaware._internal.board_reader import read_board  # noqa: E402
 from creepaware._internal.geometry import bbox  # noqa: E402
+from creepaware._internal.kicad import board as kb  # noqa: E402
 from creepaware._internal.router_rules import BoardRules  # noqa: E402
 from creepaware.tests import random_rules  # noqa: E402
 from creepaware.tests.random_rules import DRILL, NETS, PITCH, SIDE, TRACK, VIA, Pair  # noqa: E402
@@ -106,8 +107,7 @@ def check_asks_otherwise(board: Path, book: kr.RuleBook, pairs: list[Pair], said
     It may ask more only by a rule that may fit or not for the reader, and for a text: that has no class to KiCad.
     """
     loaded = board_files.load_board(board)
-    things = {thing.m_Uuid.AsString(): board_copper.item_of(thing) for thing in
-              [*(pad for part in loaded.GetFootprints() for pad in part.Pads()), *loaded.GetTracks()]}
+    things = {thing.id: board_copper.item_of(thing) for thing in [*kb.pads(loaded), *kb.tracks(loaded)]}
     for pair, kicad in zip(pairs, said, strict=True):
         if pair.net == pair.other_net or "clearance" not in kicad:
             continue

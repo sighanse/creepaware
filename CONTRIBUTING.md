@@ -34,6 +34,8 @@ GitHub runs the same on every pull request, without KiCad: run the tests with Ki
 - A fix comes with a test that fails without it.
 - If the demo board or its tracks change, draw the README's pictures again: `python -m creepaware.tests.readme_pictures`.
 - Standard library and `pcbnew` only.
+- Only the modules in `_internal/kicad/` may use `pcbnew`, which KiCad 11 no longer has. The others work with the
+  items and areas these give; a board itself they only pass on.
 - What other programs may use is in `api.py`; everything else goes into `_internal/`.
 - `sigsearch.c` and its Python twin must give the same routes; `test_sigsearch.py` compares them.
 - If the code can't judge something, it says so and fails. It never counts that as a pass.

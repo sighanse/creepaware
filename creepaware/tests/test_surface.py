@@ -2,28 +2,28 @@
 from __future__ import annotations
 
 import math
-from typing import Any
 
 import pytest
 
 pcbnew = pytest.importorskip("pcbnew")
 
 from creepaware._internal import surface  # noqa: E402 (after the skip)
+from creepaware._internal.kicad import shapes  # noqa: E402
 
 MM = 1_000_000
 THICK = 1.6
 
 
-def box(x0: float, y0: float, x1: float, y1: float) -> Any:
+def box(x0: float, y0: float, x1: float, y1: float) -> shapes.Area:
     """Return a rectangle, in mm."""
-    return surface.box_of(*(round(v * MM) for v in (x0, y0, x1, y1)))
+    return shapes.rectangle(*(round(v * MM) for v in (x0, y0, x1, y1)))
 
 
 def board(*cuts: tuple[float, float, float, float]) -> surface.Surface:
     """Return a board of 40 x 20 mm with rectangular cut-outs."""
     area = box(0, 0, 40, 20)
     for cut in cuts:
-        area.BooleanSubtract(box(*cut))
+        area = area.less(box(*cut))
     return surface.Surface(area, THICK, 1.0)
 
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from creepaware._internal import board_files, check_board, demo_board, fitness, gap_check, notices
+from creepaware._internal.kicad import board as kb
 from creepaware._internal.route_signals import main
 
 
@@ -33,7 +34,7 @@ def four_layers(path: Path) -> Path:
     pcbnew = pytest.importorskip("pcbnew")
     demo_board.make(path, demo_board.POUR_X)
     board = pcbnew.LoadBoard(str(path))
-    assert fitness.inner_layers(board) == []
+    assert kb.inner_layers(board) == []
     board.SetCopperLayerCount(4)
     board.Save(str(path))
     return path

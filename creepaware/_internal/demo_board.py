@@ -17,11 +17,14 @@ import argparse
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from creepaware._internal import BESIDE
 from creepaware._internal.errors import BoardError, as_exit
 from creepaware._internal.gap_check import settle
+from creepaware._internal.geometry import nm
+from creepaware._internal.kicad import board as kb
+from creepaware._internal.kicad import writer
+from creepaware._internal.kicad.shapes import rectangle
 
 OUT = BESIDE / "out" / "demo" / "demo.kicad_pcb"
 CORNER = (50.0, 40.0)        # mm, the board's place on the sheet
@@ -73,59 +76,19 @@ PARTS = (
     Part("J3", 74, 18, (("+12V", 0, 0), ("GND", 0, 2.54), ("DRIVE", 0, 5.08), ("GND", 0, 7.62)), (1.7, 1.7), 1.0))
 
 
-def _add_part(board: Any, part: Part) -> None:
-    """Put part on the board, its pads joined to their nets."""
-    import pcbnew
-    mm = pcbnew.FromMM
-    fp = pcbnew.FOOTPRINT(board)
-    fp.SetReference(part.ref)
-    fp.Reference().SetLayer(pcbnew.F_Fab)
-    fp.SetPosition(pcbnew.VECTOR2I(mm(CORNER[0] + part.x), mm(CORNER[1] + part.y)))
-    for number, (net, x, y) in enumerate(part.pads, 1):
-        pad = pcbnew.PAD(fp)
-        pad.SetNumber(str(number))
-        pad.SetSize(pcbnew.VECTOR2I(mm(part.size[0]), mm(part.size[1])))
-        if part.drill:
-            pad.SetAttribute(pcbnew.PAD_ATTRIB_PTH)
-            pad.SetShape(pcbnew.PAD_SHAPE_CIRCLE)
-            pad.SetDrillSize(pcbnew.VECTOR2I(mm(part.drill), mm(part.drill)))
-            pad.SetLayerSet(pcbnew.PAD.PTHMask())
-        else:
-            pad.SetAttribute(pcbnew.PAD_ATTRIB_SMD)
-            pad.SetShape(pcbnew.PAD_SHAPE_RECT)
-            pad.SetLayerSet(pcbnew.PAD.SMDMask())
-        pad.SetPosition(pcbnew.VECTOR2I(mm(CORNER[0] + part.x + x), mm(CORNER[1] + part.y + y)))
-        if board.FindNet(net) is None:
-            board.Add(pcbnew.NETINFO_ITEM(board, net))
-        pad.SetNet(board.FindNet(net))
-        fp.Add(pad)
-    board.Add(fp)
-
-
 def make(path: Path, pour_x: float = POUR_X) -> None:
     """Write the board, unrouted and its pour unfilled, with its .kicad_pro and .kicad_dru, to path."""
-    import pcbnew
-    mm = pcbnew.FromMM
-    board = pcbnew.BOARD()
-    edge = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_RECT)
-    edge.SetStart(pcbnew.VECTOR2I(mm(CORNER[0]), mm(CORNER[1])))
-    edge.SetEnd(pcbnew.VECTOR2I(mm(CORNER[0] + SIZE[0]), mm(CORNER[1] + SIZE[1])))
-    edge.SetLayer(pcbnew.Edge_Cuts)
-    board.Add(edge)
+    left, top = CORNER
+    board = writer.new_board(left, top, left + SIZE[0], top + SIZE[1])
     for part in PARTS:
-        _add_part(board, part)
-    for layer, side in ((pcbnew.F_Cu, "top"), (pcbnew.B_Cu, "bottom")):
-        zone = pcbnew.ZONE(board)
-        zone.SetLayer(layer)
-        zone.SetNet(board.FindNet("GND"))
-        zone.SetZoneName(f"GND {side}")
-        shape = zone.Outline()
-        shape.NewOutline()
-        for x, y in ((pour_x, 1.0), (SIZE[0] - 1.0, 1.0), (SIZE[0] - 1.0, SIZE[1] - 1.0), (pour_x, SIZE[1] - 1.0)):
-            shape.Append(mm(CORNER[0] + x), mm(CORNER[1] + y))
-        board.Add(zone)
+        x, y = left + part.x, top + part.y
+        writer.add_part(board, part.ref, (x, y), [(net, (x + dx, y + dy)) for net, dx, dy in part.pads], part.size,
+                        part.drill)
+    pour = rectangle(*map(nm, (left + pour_x, top + 1.0, left + SIZE[0] - 1.0, top + SIZE[1] - 1.0)))
+    for side, name in enumerate(("top", "bottom")):
+        writer.add_zone(board, "GND", side, pour, f"GND {name}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    if not board.Save(str(path)):
+    if not kb.save(board, str(path)):
         raise BoardError(f"KiCad could not write {path}")
     settings = {"meta": {"filename": path.with_suffix(".kicad_pro").name, "version": 3},
                 "net_settings": {"meta": {"version": 4}, "classes": CLASSES,

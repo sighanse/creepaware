@@ -17,6 +17,7 @@ from creepaware._internal.board_reader import pad_shape, read_board
 from creepaware._internal.exact_check import check, track_break
 from creepaware._internal.final_checks import drc, ignored, unconnected, uncounted, violations
 from creepaware._internal.geometry import Capsule, Circle, Polygon, bbox, distance
+from creepaware._internal.kicad import board as kb
 from creepaware._internal.net_choice import (
     PLANE_NETS,
     WIDE,
@@ -911,7 +912,7 @@ def test_a_pad_in_several_pieces_is_covered_whole() -> None:
     pad.SetSize(pcbnew.VECTOR2I(mm(1), mm(1)))
     pad.AddPrimitivePoly(pcbnew.F_Cu, pcbnew.VECTOR_VECTOR2I(
         [pcbnew.VECTOR2I(mm(x), mm(y)) for x, y in ((4, -1), (6, -1), (6, 1), (4, 1))]), 0, True)
-    shape = pad_shape(pad, pcbnew.F_Cu, pcbnew)
+    shape = pad_shape(kb.Pad(pad), pcbnew.F_Cu)
     assert isinstance(shape, Polygon)
     assert max(x for x, _y in shape.pts) == pytest.approx(6, abs=0.02)
     assert min(x for x, _y in shape.pts) == pytest.approx(-0.5, abs=0.02)

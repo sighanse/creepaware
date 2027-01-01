@@ -49,6 +49,9 @@ from creepaware._internal import board_copper as bc
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.board_files import load_board
 from creepaware._internal.errors import BoardError
+from creepaware._internal.geometry import mm
+from creepaware._internal.kicad import board as kb
+from creepaware._internal.kicad.shapes import Area
 
 CREEPAGE, CLEARANCE = "creepage", "clearance"   # along the surface, through the air
 LEAST = 1.0          # mm, clearance under this is left to KiCad's DRC (but between zones), and so is a part's creepage
@@ -100,9 +103,7 @@ class Method:
 
 def method_of(board: Any, degree: int) -> Method:
     """Return how a board is measured at a pollution degree."""
-    import pcbnew
-    return Method(degree, surface.groove_of(board, degree),
-                  pcbnew.ToMM(board.GetDesignSettings().GetBoardThickness()))
+    return Method(degree, surface.groove_of(board, degree), mm(kb.thickness(board)))
 
 
 def fill(path: Path, *, joints: bool = False) -> dict[str, Any]:
@@ -139,22 +140,10 @@ def _drc(path: Path, *options: str, only: Collection[str] | None = None) -> dict
     return said
 
 
-def teardrops(board: Any) -> bool:
-    """Return whether KiCad draws teardrops on a board, or has drawn some."""
-    return any(z.IsTeardropArea() for z in board.Zones()) or any(
-        item.GetTeardropsEnabled() for item in (*board.GetPads(), *board.GetTracks()))
-
-
 def _copper(board: Any) -> list[tuple[object, ...]]:
     """Return what tells one fill of a board's zones, its teardrops among them, from another."""
-    out = []
-    for zone in board.Zones():
-        if not zone.GetIsRuleArea():
-            box = zone.GetBoundingBox()
-            out.append((zone.IsTeardropArea(), zone.GetNetname(), tuple(zone.GetLayerSet().CuStack()),
-                        round(zone.Outline().Area()), round(zone.CalculateFilledArea()),
-                        box.GetX(), box.GetY(), box.GetWidth(), box.GetHeight()))
-    return sorted(out)
+    return sorted((zone.teardrop, zone.net, tuple(zone.layers), round(zone.outline.size), zone.filled_size, zone.box)
+                  for zone in kb.own_zones(board) if not zone.rule_area)
 
 
 def settle(path: Path) -> dict[str, Any]:
@@ -164,7 +153,7 @@ def settle(path: Path) -> dict[str, Any]:
     missing, or left over, that the next fill draws or takes away (kicad-cli 10). Without teardrops one fill is enough.
     """
     board = load_board(path)
-    if not teardrops(board):
+    if not kb.has_teardrops(board):
         return fill(path)
     before = _copper(board)
     for _ in range(MOST_FILLS):
@@ -187,8 +176,8 @@ def filled_copy(pcb: Path, folder: Path) -> tuple[Any, bc.Zones, dict[str, Any]]
             shutil.copyfile(pcb.with_suffix(ext), copy.with_suffix(ext))
     said = settle(copy)
     board = load_board(copy)
-    zones = [z for z in bc.zones_of(board) if bc.filled(*z)]
-    if empty := bc.unfilled([z for z in bc.zones_of(board) if not drawings.part_of(z[0])]):
+    zones = [z for z in bc.zones_of(board) if z[0].filled(z[1])]
+    if empty := bc.unfilled([z for z in bc.zones_of(board) if not z[0].ref]):
         print(f"zones KiCad leaves empty: {', '.join(empty)}", file=sys.stderr)
     return board, zones, said
 
@@ -267,9 +256,8 @@ def beyond_nets(book: kr.RuleBook, board: Any, *, small: bool = False) -> list[s
 
 def part_copper(book: kr.RuleBook, board: Any, creepage: bool = True) -> list[tuple[str, str, str]]:
     """Return (net, reference, kind) of the copper of each part a (creepage) rule names: pads, zones, what is drawn."""
-    found = {(p.GetNetname(), drawings.ref_of(f), "Pad") for f in board.GetFootprints() for p in f.Pads()}
-    found |= {(z.GetNetname(), drawings.part_of(z), "Zone") for z, _layer in bc.zones_of(board)
-              if z.GetParentFootprint()}
+    found = {(p.net, p.ref, "Pad") for p in kb.pads(board)}
+    found |= {(z.net, z.ref, "Zone") for z, _layer in bc.zones_of(board) if z.ref}
     found |= {(net, ref, "Graphic") for net, _side, _shape, ref in drawings.on_copper(board) if ref}
     return sorted(piece for piece in found if book.names_part(piece[1], creepage))
 
@@ -301,11 +289,10 @@ def notes(book: kr.RuleBook, board: Any, idle: Sequence[str]) -> list[str]:
     if small := beyond_nets(book, board, small=True):
         out.append(f"a creepage rule asks more of a part than of its nets: {'; '.join(small[:MOST_NAMED])}. Under "
                    f"{LEAST:g} mm that is not measured here: KiCad's DRC judges it, on pours too if they are filled")
-    if cones := sorted({drawings.ref_of(f) for f in board.GetFootprints() for p in f.Pads()
-                        if not bc.plated(p) and surface.widest_hole(p) > max(p.GetDrillSizeX(), p.GetDrillSizeY())}):
+    if cones := sorted({p.ref for p in kb.pads(board) if not p.plated and p.widest_hole > max(p.drill)}):
         out.append(f"the countersunk or stepped holes of {', '.join(cones)} are measured as straight ones: the way "
                    "through them to the other side may be shorter than said")
-    if empty := bc.unfilled([(z, layer) for z, layer in bc.zones_of(board) if drawings.part_of(z)]):
+    if empty := bc.unfilled([(z, layer) for z, layer in bc.zones_of(board) if z.ref]):
         out.append(f"copper zones of parts are empty, and kicad-cli doesn't fill them: {', '.join(empty)}. If they get "
                    "copper later, no distance to it was measured")
     return out
@@ -375,13 +362,13 @@ class Ruler:
         """Return what measures through the air."""
         return air_gaps.Air(self.board, self.book, self._zones)
 
-    def _band(self, most: float) -> Any:
+    def _band(self, most: float) -> Area:
         """Return the board near a wall, where a way of most (mm) to the other side may begin."""
         return self.ground.near_wall(max(most - self.thick, bc.SLACK))
 
-    def _near_wall(self, net: str, layer: int, most: float) -> Any:
+    def _near_wall(self, net: str, layer: int, most: float) -> Area:
         """Return a net's copper in that band: the rest can't matter for a way to the other side."""
-        return bc.common(self.band(most), self.copper[net][layer])
+        return self.band(most).common(self.copper[net][layer])
 
     def along(self, a: str, b: str, need: float, below: float, most: float) -> Iterator[Gap]:
         """Yield each place where two nets are less than below (mm) apart along the surface.
@@ -389,45 +376,41 @@ class Ruler:
         need: what the rules ask of the nets, for the text. most: the largest below there will be: what is near a wall
         is worked out once for it.
         """
-        import pcbnew
-        layers = (pcbnew.F_Cu, pcbnew.B_Cu)
-        for layer in layers:
+        for layer in kb.LAYERS:
             for spot in self._close(a, b, layer, below - bc.ROUND):
                 yield from self._look(a, b, need, below, (self.copper[a][layer], spot, layer, layer))
         if below > self.thick:
-            for near, far in (layers, layers[::-1]):
+            for near, far in (kb.LAYERS, kb.LAYERS[::-1]):
                 one = self._edge(a, near, most)
-                for spot in bc.spots(bc.meet(one, self._edge(b, far, most), below)):
+                for spot in bc.meet(one, self._edge(b, far, most), below).pieces():
                     yield from self._look(a, b, need, below, (one, spot, near, far))
 
-    def _look(self, a: str, b: str, need: float, below: float, place: tuple[Any, Any, int, int]) -> Iterator[Gap]:
+    def _look(self, a: str, b: str, need: float, below: float, place: tuple[Area, Area, int, int]) -> Iterator[Gap]:
         """Measure one piece of b against the copper of a near it.
 
         place: that copper, the piece, and the layer of each; on two layers the way goes over a wall.
         """
-        import pcbnew
         one, spot, near, far = place
         parts = [(ref, mine[a][near], mine[b][far]) for ref, mine in self._pads.items() if a in mine and b in mine]
         for x, y, ref in bc.split(one, spot, parts):
-            places = bc.spots(bc.meet(x, y, below - bc.ROUND)) if parts else [y]
+            places = bc.meet(x, y, below - bc.ROUND).pieces() if parts else [y]
             for p in close_places.measured(self.ground, x, places, below, need, _sides(near, far)):
                 fine = ref and need > p.gap >= self.own[ref] - p.slack
-                yield Gap(a, b, side_name(near, far), need, p.gap, pcbnew.ToMM(p.at.x), pcbnew.ToMM(p.at.y),
+                yield Gap(a, b, side_name(near, far), need, p.gap, mm(p.at[0]), mm(p.at[1]),
                           ref if fine else "", self._rule(a, b, need), path=on_page(p.path))
 
     def own_gaps(self, reach: float = 1.0) -> Iterator[Gap]:
         """Yield where pads of one part come closer than the part's own, stricter rule asks, times reach."""
-        import pcbnew
         pads, area = bc.pads_of(self.board, {ref for ref, *_ in self.strict}, 0.0), bc.cut_area(self.board)
         for ref, a, b, need in self.strict:
             below = need * reach
-            for near, far in itertools.product((pcbnew.F_Cu, pcbnew.B_Cu), repeat=2):
+            for near, far in itertools.product(kb.LAYERS, repeat=2):
                 one, two = bc.trimmed(area, pads[ref][a][near]), bc.trimmed(area, pads[ref][b][far])
                 if near != far:
-                    one, two = bc.common(self.band(below), one), bc.common(self.band(below), two)
-                places = bc.spots(bc.meet(one, two, below - bc.ROUND))
+                    one, two = self.band(below).common(one), self.band(below).common(two)
+                places = bc.meet(one, two, below - bc.ROUND).pieces()
                 for p in close_places.measured(self.ground, one, places, below, need, _sides(near, far)):
-                    yield Gap(a, b, side_name(near, far), need, p.gap, pcbnew.ToMM(p.at.x), pcbnew.ToMM(p.at.y),
+                    yield Gap(a, b, side_name(near, far), need, p.gap, mm(p.at[0]), mm(p.at[1]),
                               rule=f"own pads of {ref}", path=on_page(p.path))
 
     def through_air(self, least: float = LEAST, reach: Callable[[float], float] = float,
@@ -438,13 +421,12 @@ class Ruler:
 
 def side_name(near: int | None, far: int | None) -> str:
     """Return where a place is, by the layers of the two pieces of copper."""
-    import pcbnew
-    return "round the edge" if near != far or near is None else "top" if near == pcbnew.F_Cu else "bottom"
+    return "round the edge" if near != far or near is None else "bottom" if kb.side(near) else "top"
 
 
 def _sides(near: int, far: int) -> tuple[int, int]:
     """Return two layers as the sides of a way."""
-    return air_gaps.side(near), air_gaps.side(far)
+    return kb.side(near), kb.side(far)
 
 
 def on_page(path: close_places.Path) -> tuple[tuple[float, float, str], ...]:
@@ -454,8 +436,7 @@ def on_page(path: close_places.Path) -> tuple[tuple[float, float, str], ...]:
 
 def air_gap(p: air_gaps.Place) -> Gap:
     """Return a place too close through the air as a gap."""
-    import pcbnew
-    return Gap(p.net, p.other, side_name(p.layer, p.layer), p.need, p.gap, pcbnew.ToMM(p.x), pcbnew.ToMM(p.y),
+    return Gap(p.net, p.other, side_name(p.layer, p.layer), p.need, p.gap, mm(p.x), mm(p.y),
                rule=p.rule, kind=CLEARANCE, path=on_page(p.path))
 
 
@@ -516,9 +497,8 @@ def nets_of(board: Any) -> set[str]:
 
 def net_names(board: Any) -> set[str]:
     """Return the net names of a board's copper: an empty one for copper without a net."""
-    pads = [p for f in board.GetFootprints() for p in f.Pads()]
-    names = {item.GetNetname() for item in (*pads, *board.GetTracks(), *(z for z, _ in bc.zones_of(board)))}
-    return names | {net or "" for net, _side, _shape, _part in drawings.on_copper(board)}
+    names = {item.net for item in (*kb.pads(board), *kb.tracks(board), *(z for z, _ in bc.zones_of(board)))}
+    return names | {net for net, _side, _shape, _part in drawings.on_copper(board)}
 
 
 def same_place(a: Gap, b: Gap) -> bool:
@@ -540,7 +520,7 @@ def tell_apart(gaps: list[Gap], pcb: Path, book: kr.RuleBook, degree: int = surf
     for track in list(bare.GetTracks()):
         bare.Delete(track)
     try:
-        old = check(bare, book, [z for z in bc.zones_of(bare) if drawings.part_of(z[0])], degree)
+        old = check(bare, book, [z for z in bc.zones_of(bare) if z[0].ref], degree)
     except BoardError:   # the nets that need a distance have no other copper: nothing left to measure
         return gaps
     return [g if g.part else replace(g, without_tracks=any(same_place(g, o) for o in old)) for g in gaps]
