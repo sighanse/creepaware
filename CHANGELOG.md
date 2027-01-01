@@ -7,6 +7,9 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+### Added
+- `check --mark FILE.kicad_pcb` writes a copy of the board for KiCad, with each place that is too close marked: its number, a
+  circle as large as the distance asked for, the measured way, and a list beside the board.
 
 ## [0.3.1] - 2027-01-01
 **Needs KiCad 10.** KiCad 11 no longer has the Python module that creepaware is built on.

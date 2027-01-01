@@ -73,7 +73,7 @@ For your own board, first write its creepage rules: [Rules for your own board](M
 - **Together with your Gerbers:** a KiCad jobset can run `check` too, and gives no files if it fails:
   [In a KiCad jobset](MANUAL.md#in-a-kicad-jobset).
 - `route`, `pour` and `check` can also write the result for other programs (`--json FILE`); `route` and `check` can draw
-  every problem (`--picture FILE.svg`).
+  every problem (`--picture FILE.svg`), or a copy of the board with each place marked (`check --mark FILE.kicad_pcb`).
 - `check --distances FILE.md` writes a record for a product's documentation: how near the net classes come, even where
   that is far enough.
 - **In automatic checks use `--strict`:** `route`, `pour` and `check` then also fail on a warning, such as a rule that fits nothing.

@@ -68,7 +68,7 @@ def test_grid_step_must_be_in_range(bad: str) -> None:
 def test_out_may_not_overwrite_the_reserve_board() -> None:
     """--out naming the --reserve board (the planned pours) is refused before anything is read."""
     out = str(OUT_DIR / "plan.kicad_pcb")
-    with pytest.raises(SystemExit, match="--reserve"):
+    with pytest.raises(SystemExit, match=r"plan\.kicad_pcb of an input board"):
         main(["--pcb", "x.kicad_pcb", "--out", out, "--reserve", out])
 
 

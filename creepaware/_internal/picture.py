@@ -147,18 +147,23 @@ def merged(problems: Sequence[Problem]) -> list[Problem]:
     return out
 
 
-def _labels(problems: Sequence[Problem], mm: float) -> str:
-    """Return the numbered marks of the overview, one for places that lie together; mm: the size of a pixel there."""
+def labels(problems: Sequence[Problem], wide: float, high: float) -> list[tuple[Problem, str]]:
+    """Return the numbers to write on the board, each at the first of the places that lie within wide and high (mm)."""
     groups: list[tuple[Problem, list[int]]] = []
     for number, p in enumerate(problems, 1):
-        near = next((g for q, g in groups if abs(p.x - q.x) < 36 * mm and abs(p.y - q.y) < 20 * mm), None)
+        near = next((g for q, g in groups if abs(p.x - q.x) < wide and abs(p.y - q.y) < high), None)
         if near is None:
             groups.append((p, [number]))
         else:
             near.append(number)
+    return [(p, ", ".join(map(str, numbers[:2])) + (f" +{len(numbers) - 2}" if len(numbers) > 2 else ""))
+            for p, numbers in groups]
+
+
+def _labels(problems: Sequence[Problem], mm: float) -> str:
+    """Return the numbered marks of the overview; mm: the size of a pixel there."""
     out = []
-    for p, numbers in groups:
-        label = ", ".join(map(str, numbers[:2])) + (f" +{len(numbers) - 2}" if len(numbers) > 2 else "")
+    for p, label in labels(problems, 36 * mm, 20 * mm):
         wide = 10 + 7 * len(label)
         out.append(f'<circle cx="{p.x:.3f}" cy="{p.y:.3f}" r="{3 * mm:.3f}" fill="{RED}"/>'
                    f'<rect x="{p.x - wide / 2 * mm:.3f}" y="{p.y - 9 * mm:.3f}" width="{wide * mm:.3f}" '

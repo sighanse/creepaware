@@ -9,7 +9,7 @@ Start with [README.md](README.md). `python creepaware COMMAND --help` lists ever
 - [Defaults for a project](#defaults-for-a-project): `creepaware.toml`
 - [When a net stays open](#when-a-net-stays-open)
 - [Checking](#checking)
-- [Results](#results): exit codes, `--json`, pictures
+- [Results](#results): exit codes, `--json`, pictures, marks in a copy of the board
 - [In a KiCad jobset](#in-a-kicad-jobset): the check together with your Gerbers
 - [Use from Python](#use-from-python)
 - [Limits](#limits)
@@ -362,6 +362,13 @@ only repeats their fields; for `check` it is accepted gaps, the `path` of each g
 **`--picture FILE.svg`** draws the board with a number at every problem. The first 24 also get a close-up with the two nets
 in colour, the measured way between them as a black line, the distance asked as a circle, and the text of the screen; the
 others get their number and text. Any browser opens the file.
+
+**`check --mark FILE.kicad_pcb`** writes a copy of the board to open in KiCad, with the same places and numbers marked. Each has
+a circle as large as the distance asked and the measured way as a line; the list of numbers with the text of the screen stands
+right of the board. With `--drc` KiCad's errors are marked too.
+- The marks are on a user layer called `creepaware`, one that the board didn't use. Hide the layer to see the board without them.
+- Mend the places in your own board, not in the copy: the next run writes the copy anew. Outside `out/` that needs `--overwrite`.
+- The copy has your rules and net classes beside it. Parts whose 3D models lie in the project folder show none in another folder.
 
 ## In a KiCad jobset
 A jobset makes all your outputs with one click. With `check` as one of its jobs, a board that fails gives no new Gerbers:

@@ -58,6 +58,60 @@ def add_pour(board: Any, net: str, side: int, outline: Area, name: str, priority
     zone.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
 
 
+def mark_layer(board: Any, name: str) -> int | None:
+    """Return one of KiCad's user layers with this name, empty: the one that has it, or else one not in use.
+
+    None when there is none left, or another layer has the name.
+    """
+    user = [getattr(pcbnew, f"User_{k}") for k in range(1, 46)]
+    on = board.GetEnabledLayers()
+    if (layer := next((k for k in on.Seq() if board.GetLayerName(k) == name), None)) is not None:
+        if layer not in user:
+            return None
+        for item in [d for d in board.GetDrawings() if d.GetLayer() == layer]:
+            board.Delete(item)
+        return int(layer)
+    if (layer := next((k for k in user if not on.Contains(k)), None)) is None:
+        return None
+    on.AddLayer(layer)
+    board.SetEnabledLayers(on)
+    return int(layer) if board.SetLayerName(layer, name) else None
+
+
+def add_circle(board: Any, layer: int, at: Pt, radius: float, width: float) -> None:
+    """Draw a circle on a layer that isn't copper."""
+    shape = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_CIRCLE)
+    shape.SetCenter(_at(at))
+    shape.SetEnd(_at((at[0] + radius, at[1])))
+    _draw(board, shape, layer, width)
+
+
+def add_line(board: Any, layer: int, ends: tuple[Pt, Pt], width: float) -> None:
+    """Draw a straight line on a layer that isn't copper."""
+    shape = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_SEGMENT)
+    shape.SetStart(_at(ends[0]))
+    shape.SetEnd(_at(ends[1]))
+    _draw(board, shape, layer, width)
+
+
+def _draw(board: Any, shape: Any, layer: int, width: float) -> None:
+    shape.SetLayer(layer)
+    shape.SetWidth(nm(width))
+    board.Add(shape)
+
+
+def add_text(board: Any, layer: int, at: Pt, text: str, high: float) -> None:
+    """Write a line of text on a layer that isn't copper; at: the middle of its left end."""
+    item = pcbnew.PCB_TEXT(board)
+    item.SetText(text)
+    item.SetPosition(_at(at))
+    item.SetLayer(layer)
+    item.SetTextSize(_at((high, high)))
+    item.SetTextThickness(nm(high * 0.15))
+    item.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_LEFT)
+    board.Add(item)
+
+
 def new_board(x0: float, y0: float, x1: float, y1: float) -> Any:
     """Return an empty board with this box as its outline."""
     board = pcbnew.BOARD()
