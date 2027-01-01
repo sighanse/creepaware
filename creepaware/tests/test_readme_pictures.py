@@ -1,4 +1,4 @@
-"""The README's pictures show what the commands do."""
+"""The pictures of the README and the manual show what the commands do."""
 from __future__ import annotations
 
 import math
@@ -11,7 +11,7 @@ import pytest
 from creepaware.tests import readme_pictures as rp
 
 
-@pytest.mark.parametrize("name", [rp.ROUTED, rp.SLOT])
+@pytest.mark.parametrize("name", [rp.ROUTED, rp.CHECKED, rp.SLOT, rp.SPOKES])
 def test_a_picture_draws_and_does_nothing_else(name: str) -> None:
     """No script, no event and nothing fetched from elsewhere."""
     text = (rp.FOLDER / name).read_text(encoding="utf-8")
@@ -25,6 +25,12 @@ def test_the_slot_picture_is_up_to_date() -> None:
     assert (rp.FOLDER / rp.SLOT).read_text(encoding="utf-8") == rp.slot_picture()
     assert rp.SHORT.way()[2] < rp.SURFACE <= rp.LONG.way()[2]
     assert min(rp.SHORT.air, rp.LONG.air) >= rp.AIR
+
+
+def test_the_spoke_picture_is_up_to_date() -> None:
+    """The file is what the script draws: upright one spoke too few, turned all four."""
+    assert (rp.FOLDER / rp.SPOKES).read_text(encoding="utf-8") == rp.spoke_picture()
+    assert [len(rp.RELIEF.spokes(turn)) for turn in (0, rp.TURN)] == [3, 4]
 
 
 @pytest.mark.parametrize("slot", [rp.SHORT, rp.LONG])
@@ -58,5 +64,20 @@ def test_the_demo_picture_shows_the_tracks_route_makes(tmp_path: Path) -> None:
     if not shutil.which("kicad-cli"):
         pytest.skip("needs kicad-cli to fill the pour")
     drawn = (rp.FOLDER / rp.ROUTED).read_text(encoding="utf-8")
-    assert rp.tracks(rp.routed_demo(tmp_path)) in drawn, "run python -m creepaware.tests.readme_pictures"
+    board = rp.routed_demo(tmp_path)
+    assert rp.tracks(board) in drawn, "run python -m creepaware.tests.readme_pictures"
     assert rp.links() + rp.pads() in drawn
+    assert "After creepaware route" in rp.demo_picture(board)   # the script still draws it
+
+
+def test_the_check_picture_shows_what_check_finds(tmp_path: Path) -> None:
+    """Measured again, the places, their circles and the figures are those of the picture."""
+    pytest.importorskip("pcbnew")
+    if not shutil.which("kicad-cli"):
+        pytest.skip("needs kicad-cli to fill the pour")
+    drawn = (rp.FOLDER / rp.CHECKED).read_text(encoding="utf-8")
+    board, gaps = rp.faulty_demo(tmp_path)
+    assert len(gaps) > 1
+    assert "Place 1, close up" in rp.check_picture(board, gaps)
+    assert rp.marks(gaps, 0.25) in drawn, "run python -m creepaware.tests.readme_pictures"
+    assert f"{gaps[0].gap:.2f} mm, but the rule requires {gaps[0].need:g} mm" in drawn

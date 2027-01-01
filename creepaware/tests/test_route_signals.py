@@ -682,7 +682,7 @@ def test_neck_option(capsys: pytest.CaptureFixture[str]) -> None:
     said = capsys.readouterr().err
     assert "no thinner than its own" in said
     assert "'Q' matches no net" in said
-    with pytest.raises(SystemExit, match=r"V1=0\.1: the board or a rule asks 0\.2 mm"):
+    with pytest.raises(SystemExit, match=r"V1=0\.1: the board or a rule requires 0\.2 mm"):
         neck_widths([("V1", 0.1)], ["V1"], rules)
 
 

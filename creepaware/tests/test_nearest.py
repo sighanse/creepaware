@@ -83,7 +83,7 @@ def test_a_pair_far_enough_and_one_far_away() -> None:
     assert through.place.gap == pytest.approx(6.4, abs=0.03)
     along, through = nearest.pair(ruler(board), "LINE", "HOT")
     assert along.place is through.place is None
-    assert "more than 30 mm; 6.4 mm asked (mains to the rest)" in along.lines()[0]
+    assert "more than 30 mm; 6.4 mm required (mains to the rest)" in along.lines()[0]
 
 
 def test_a_pair_no_rule_asks_anything_of() -> None:
@@ -92,7 +92,7 @@ def test_a_pair_no_rule_asks_anything_of() -> None:
     assert (along.need, along.close) == (0.0, ())
     assert along.place
     assert along.place.gap == pytest.approx(2.0, abs=0.03)
-    assert "no rule asks any" in along.lines()[0]
+    assert "no rule requires any" in along.lines()[0]
 
 
 def test_a_pair_on_two_sides_goes_round_the_edge() -> None:

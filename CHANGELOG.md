@@ -9,7 +9,13 @@ that is too close.
 ## [Unreleased]
 ### Added
 - `check --mark FILE.kicad_pcb` writes a copy of the board for KiCad, with each place that is too close marked: its number, a
-  circle as large as the distance asked for, the measured way, and a list beside the board.
+  circle as large as the distance required, the measured way, and a list beside the board.
+- The manual starts with recipes for common tasks. The README shows what `check` finds, and sorts the commands by what you want to
+  do.
+
+### Changed
+- The text on the screen says "required" where it said "asked", such as `6.4 mm required`; so does the file of `--distances`. The
+  JSON report is as before. A program should read that, not the text.
 
 ## [0.3.1] - 2027-01-01
 **Needs KiCad 10.** KiCad 11 no longer has the Python module that creepaware is built on.

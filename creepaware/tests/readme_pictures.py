@@ -1,4 +1,4 @@
-"""Draw the README's two pictures: the demo board before and after routing, and creepage round a slot.
+"""Draw the pictures of the README and the manual: a slot, the demo board routed, one with faults, and thermal spokes.
 
   python -m creepaware.tests.readme_pictures      # writes pictures/*.svg anew; needs KiCad
 
@@ -13,11 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from creepaware._internal import demo_board, picture, route_signals
+from creepaware._internal import demo_board, gap_check, picture, route_signals
 
 PACKAGE = Path(__file__).resolve().parents[1]
 FOLDER = next(p for p in (PACKAGE / "pictures", PACKAGE.parent / "pictures") if p.is_dir())   # or at a repository's top
-ROUTED, SLOT = "demo-routed.svg", "creepage-slot.svg"
+ROUTED, CHECKED, SLOT, SPOKES = "demo-routed.svg", "demo-checked.svg", "creepage-slot.svg", "thermal-spokes.svg"
 Point = tuple[float, float]
 
 BOARD, POUR, MAINS, LOW, HOLE = "#1f6b4f", "#3f8f70", "#f08a4b", "#ffe27a", "#123f2f"
@@ -100,10 +100,12 @@ def tracks(board: Any) -> str:
 def pour(board: Any) -> str:
     """Return the filled GND pour on the top."""
     import pcbnew
+
+    from creepaware._internal.kicad.convert import taken
     zone = next(z for z in board.Zones() if z.IsOnLayer(pcbnew.F_Cu))
     x, y = demo_board.CORNER
     return (f'<path transform="translate({-x:g} {-y:g})" fill="{POUR}" fill-rule="evenodd" '
-            f'd="{picture._path(zone.GetFilledPolysList(pcbnew.F_Cu))}"/>')
+            f'd="{picture._path(taken(zone.GetFilledPolysList(pcbnew.F_Cu)))}"/>')
 
 
 def routed_demo(folder: Path) -> Any:
@@ -135,6 +137,102 @@ def demo_picture(board: Any) -> str:
         x += room
     return svg(2 * w + GAP, y + 10, "The demo board before and after routing: the tracks and the ground pour keep away "
                "from the mains side", body)
+
+
+# --- the demo board with a pour too near ---
+
+WIDE, HIGH, ZOOM = 390.0, 300.0, 18.0   # pixels: each half, and per mm in the close-up
+MARK = "#ffffff"
+
+
+def faulty_demo(folder: Path) -> tuple[Any, list[gap_check.Gap]]:
+    """Return the demo board with its pour too near the mains side, filled, and the places `check` finds, one a pad."""
+    import pcbnew
+    pcb = folder / "close.kicad_pcb"
+    demo_board.make(pcb, demo_board.CLOSE_X)
+    gap_check.fill(pcb)
+    board = pcbnew.LoadBoard(str(pcb))
+    found = gap_check.check(board, gap_check.rules_of(pcb))
+    return board, [g for g in found if not g.part and g.layer == "top"]   # the bottom has the same
+
+
+def marks(gaps: Iterable[gap_check.Gap], line: float) -> str:
+    """Return a circle as large as the distance required and the measured way, for each place (mm)."""
+    x0, y0 = demo_board.CORNER
+    return "".join(f'<circle cx="{g.x - x0:.2f}" cy="{g.y - y0:.2f}" r="{g.need:g}" fill="none" stroke="{MARK}" '
+                   f'stroke-width="{line:g}" stroke-dasharray="{4 * line:g} {3 * line:g}"/><path d="M'
+                   + "L".join(f"{x - x0:.2f} {y - y0:.2f}" for x, y, _ in g.path)
+                   + f'" fill="none" stroke="{MARK}" stroke-width="{2 * line:g}"/>' for g in gaps)
+
+
+def check_picture(board: Any, gaps: list[gap_check.Gap]) -> str:
+    """Return the picture of what `check` finds: every place on the board, and the first one near by."""
+    (w, h), (x0, y0), first = demo_board.SIZE, demo_board.CORNER, gaps[0]
+    scale = min(HIGH / h, WIDE / w)
+    wide, high = WIDE / ZOOM, HIGH / ZOOM
+    left, top = (WIDE - w * scale) / 2, HEAD + (HIGH - h * scale) / 2
+    near = f"{first.x - x0 - wide / 2:.2f} {first.y - y0 - high / 2:.2f} {wide:.2f} {high:.2f}"
+    boards = ((0.0, left, w * scale, f"0 0 {w:g} {h:g}", 0.25, "What creepaware check finds"),
+              (WIDE + GAP, 0.0, WIDE, near, 0.1, "Place 1, close up"))
+    body = []
+    for at, inset, width, view, line, name in boards:
+        body += [text(at + WIDE / 2, 18, name),
+                 f'<svg x="{at + inset:g}" y="{HEAD:g}" width="{width:g}" height="{HIGH:g}" viewBox="{view}">',
+                 f'<rect width="{w:g}" height="{h:g}" rx="1.5" fill="{BOARD}"/>',
+                 pour(board), pads(), marks(gaps, line), "</svg>"]
+    body += [text(left + (g.x - x0 + g.need) * scale + 12, top + (g.y - y0) * scale + 6, str(k), 17,
+                  f' style="fill: {MARK}" font-weight="bold"') for k, g in enumerate(gaps, 1)]
+    told = f"{first.net} to {first.other}: {first.gap:.2f} mm, but the rule requires {first.need:g} mm"
+    body += [text(WIDE + GAP + WIDE / 2, HEAD + HIGH + 24, told, 15, ' class="bad" font-weight="bold"'),
+             text(WIDE / 2, HEAD + HIGH + 24, f"{len(gaps)} places too close to the ground pour", 15,
+                  ' class="bad" font-weight="bold"')]
+    return svg(2 * WIDE + GAP, HEAD + HIGH + 36, "The demo board with a ground pour too near the mains side: each "
+               "place too close has a number, a circle as large as the distance required and "
+               "a line along the measured way",
+               body)
+
+
+# --- thermal spokes ---
+
+@dataclass(frozen=True)
+class Relief:
+    """A round pad beside the straight edge of its pour, with a ring of bare board round it (mm)."""
+
+    pad: float = 1.6     # radius
+    ring: float = 2.4    # radius
+    spoke: float = 0.7   # width
+    edge: float = 2.0    # from the pad's middle to the pour's edge, on the right
+
+    def spokes(self, turn: float) -> list[float]:
+        """Return the angles (degrees) of the spokes whose whole end meets the pour, the four turned by turn."""
+        def reach(angle: float) -> float:
+            """Return how far right the spoke's end lies."""
+            a = math.radians(angle)
+            return self.ring * math.cos(a) + self.spoke / 2 * abs(math.sin(a))
+        return [a for a in (turn + 90 * k for k in range(4)) if reach(a) <= self.edge]
+
+
+RELIEF, TURN = Relief(), 45.0
+
+
+def spoke_picture() -> str:
+    """Return the picture of a pad at the edge of a pour, its spokes as KiCad draws them and as turned."""
+    wide, high, scale, pad = 390.0, 200.0, 30.0, RELIEF
+    view = f"{-wide / 2 / scale:.3f} {-high / 2 / scale:.3f} {wide / scale:.3f} {high / scale:.3f}"
+    body = []
+    for x, turn, name in ((0.0, 0.0, "Upright"), (414.0, TURN, f"Turned by {TURN:g} degrees")):
+        met = pad.spokes(turn)
+        body += [f'<svg x="{x:g}" y="0" width="{wide:g}" height="{high:g}" viewBox="{view}">',
+                 f'<rect x="-9" y="-9" width="18" height="18" fill="{BOARD}"/>',
+                 f'<rect x="-9" y="-9" width="{9 + pad.edge:g}" height="18" fill="{POUR}"/>',
+                 f'<circle r="{pad.ring:g}" fill="{BOARD}"/>',
+                 *(f'<path transform="rotate({a:g})" d="M0 0H{pad.ring + 0.05:g}" stroke="{POUR}" '
+                   f'stroke-width="{pad.spoke:g}"/>' for a in met),
+                 f'<circle r="{pad.pad:g}" fill="{LOW}"/><circle r="0.8" fill="{HOLE}"/></svg>',
+                 text(x + wide / 2, high + 26, f"{name}: {len(met)} of 4 spokes reach the pour", 15,
+                      f' class="{"good" if len(met) == 4 else "bad"}" font-weight="bold"')]
+    return svg(804, 238, "A pad at the edge of a ground pour: upright, one of its four spokes meets no copper; turned, "
+               "all four do", body)
 
 
 # --- creepage round a slot ---
@@ -170,7 +268,7 @@ class Slot:
 
 
 SHORT, LONG = Slot(8.2, 1.5, 1.5, 3.9), Slot(8.2, 1.5, 1.5, 5.5)
-AIR, SURFACE = 5.0, 6.4     # mm, asked: clearance and creepage, as on the demo board
+AIR, SURFACE = 5.0, 6.4     # mm, required: clearance and creepage, as on the demo board
 
 
 def panel(slot: Slot, x: float) -> list[str]:
@@ -190,7 +288,7 @@ def panel(slot: Slot, x: float) -> list[str]:
             text(wide / 2, 26, f"creepage {long:.1f} mm, along the surface", 15, ' class="along" font-weight="bold"'),
             text(wide / 2, high - 12, f"clearance {slot.air:.1f} mm, through the air", 14, ' class="air"'),
             text(wide / 2, high + 26, ("Far enough" if good else "Too close")
-                 + f": the rule asks {SURFACE:g} mm of creepage", 15,
+                 + f": the rule requires {SURFACE:g} mm of creepage", 15,
                  f' class="{"good" if good else "bad"}" font-weight="bold"'), "</g>"]
 
 
@@ -204,9 +302,11 @@ def slot_picture() -> str:
 
 
 def main() -> None:
-    """Write both pictures."""
+    """Write all pictures."""
     with tempfile.TemporaryDirectory() as folder:
         picture.write(FOLDER / ROUTED, demo_picture(routed_demo(Path(folder))))
+        picture.write(FOLDER / CHECKED, check_picture(*faulty_demo(Path(folder))))
+    picture.write(FOLDER / SPOKES, spoke_picture())
     picture.write(FOLDER / SLOT, slot_picture())
 
 

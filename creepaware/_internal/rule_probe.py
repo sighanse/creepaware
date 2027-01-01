@@ -34,8 +34,8 @@ def need_accepted(dru: Path, pcb: Path) -> None:
     layers = " ".join(_COPPER_LAYER.findall(pcb.read_text(encoding="utf-8"))) or _LAYERS
     if fault := _fault(text, layers):
         raise BoardError(f"{dru.name}: KiCad can't read {fault}, and then ignores every rule in the file without a "
-                         "word: its DRC would pass whatever the rules ask. Correct it; often a distance has no unit "
-                         "(3mm, not 3). KiCad says more under Board Setup, Custom Rules, Check Rule Syntax")
+                         "word: its DRC would pass whatever the rules require. Correct it; often a distance has no "
+                         "unit (3mm, not 3). KiCad says more under Board Setup, Custom Rules, Check Rule Syntax")
 
 
 @cache

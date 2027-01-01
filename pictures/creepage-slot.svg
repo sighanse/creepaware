@@ -15,7 +15,7 @@
 <path d="M-2.757 -0.668L-0.334 -1.872A0.75 0.75 0 0 1 0.334 -1.872L2.757 -0.668" stroke="#ffe27a" stroke-width="0.18" stroke-linecap="round"/></g>
 <text x="195" y="26" font-size="15" text-anchor="middle" class="along" font-weight="bold">creepage 6.1 mm, along the surface</text>
 <text x="195" y="218" font-size="14" text-anchor="middle" class="air">clearance 5.2 mm, through the air</text>
-<text x="195" y="256" font-size="15" text-anchor="middle" class="bad" font-weight="bold">Too close: the rule asks 6.4 mm of creepage</text>
+<text x="195" y="256" font-size="15" text-anchor="middle" class="bad" font-weight="bold">Too close: the rule requires 6.4 mm of creepage</text>
 </g>
 <g transform="translate(414 0)">
 <rect width="390" height="230" rx="8" fill="#1f6b4f"/>
@@ -26,6 +26,6 @@
 <path d="M-2.878 -0.870L-0.435 -2.611A0.75 0.75 0 0 1 0.435 -2.611L2.878 -0.870" stroke="#ffe27a" stroke-width="0.18" stroke-linecap="round"/></g>
 <text x="195" y="26" font-size="15" text-anchor="middle" class="along" font-weight="bold">creepage 6.9 mm, along the surface</text>
 <text x="195" y="218" font-size="14" text-anchor="middle" class="air">clearance 5.2 mm, through the air</text>
-<text x="195" y="256" font-size="15" text-anchor="middle" class="good" font-weight="bold">Far enough: the rule asks 6.4 mm of creepage</text>
+<text x="195" y="256" font-size="15" text-anchor="middle" class="good" font-weight="bold">Far enough: the rule requires 6.4 mm of creepage</text>
 </g>
 </svg>

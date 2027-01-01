@@ -37,7 +37,7 @@ def test_the_most_any_copper_needs_and_the_rule_behind_it() -> None:
         ("C1 pads", "creepage", 2.0)]
     assert "Zone" in got.fits[2].where
     assert got.fits[3].where == "pads of C1"
-    assert "several ask a creepage" in "\n".join(show_rules.pair_lines(book(), "GND", "LINE", got))
+    assert "several require a creepage" in "\n".join(show_rules.pair_lines(book(), "GND", "LINE", got))
 
 
 def test_a_part_on_other_nets_is_no_concern() -> None:

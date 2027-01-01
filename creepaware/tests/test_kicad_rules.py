@@ -311,7 +311,7 @@ def test_a_constraint_without_a_size_is_named() -> None:
     """KiCad takes it and asks nothing. A track with only a largest width is no slip."""
     warnings: list[str] = []
     rules = kr.parse_rules("(rule r (constraint creepage))(rule w (constraint track_width (max 2mm)))", warnings)
-    assert warnings == ["rule 'r': creepage is given no distance or size, so it asks nothing"]
+    assert warnings == ["rule 'r': creepage is given no distance or size, so it requires nothing"]
     assert [r.mins for r in rules] == [{}, {}]
 
 

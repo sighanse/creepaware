@@ -24,15 +24,15 @@ NOT_SEEN = (
     "component bodies, screws, washers, heatsinks, dirt",
     f"clearances under {gap_check.LEAST:g} mm, except between two filled zones: KiCad's DRC judges those",
     "a clearance set on a single pad, part or zone in KiCad",
-    "net classes no rule asks a distance between: they are in no table here",
+    "net classes no rule requires a distance between: they are in no table here",
 )
 
 
 def add_option(ap: argparse.ArgumentParser) -> None:
     """Add --distances to a command's options."""
     ap.add_argument("--distances", type=json_report.file_type(".md"), metavar="FILE.md",
-                    help="write a table of the nearest places too, for every two net classes a rule asks a distance "
-                    "between, also where they are far enough; takes some times longer")
+                    help="write a table of the nearest places too, for every two net classes a rule requires a "
+                    "distance between, also where they are far enough; takes some times longer")
 
 
 def _plain(text: str) -> str:
@@ -55,8 +55,8 @@ def _row(r: Row) -> str:
 
 def _table(rows: Sequence[Row]) -> list[str]:
     if not rows:
-        return ["No rule asks any."]
-    return ["| Between the nets of | Asked, mm | Nearest, mm | Nets | Place | Net pairs | Asked by |",
+        return ["No rule requires any."]
+    return ["| Between the nets of | Required, mm | Nearest, mm | Nets | Place | Net pairs | Required by |",
             "|---|---|---|---|---|---|---|", *map(_row, rows)]
 
 
@@ -77,7 +77,7 @@ def text(board: Path, rows: Sequence[Row], gaps: Sequence[Gap], how: Method, cla
              for name, nets in classes.items()]
     return "\n".join([
         f"# Distances measured on {_plain(board.name)}", "",
-        f"**{len(bad)} place(s) closer than the board's own rules ask.** {RECORD}", "",
+        f"**{len(bad)} place(s) closer than the board's own rules require.** {RECORD}", "",
         f"- Measured on {when:%Y-%m-%d %H:%M} by creepaware {__version__} with KiCad {_plain(kicad)}",
         f"- Fingerprint of the board with its project and rules: `{json_report.input_id(board)}`. {ANOTHER}",
         f"- Copper zones: {pours}",

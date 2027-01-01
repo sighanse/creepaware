@@ -37,7 +37,7 @@ class Nearest:
         """Return it as text."""
         how = "along the surface" if self.kind == CREEPAGE else "through the air"
         most = "up to " if self.several else ""
-        asked = f"{most}{self.need:g} mm asked ({self.rule or 'no rule'})" if self.need else "no rule asks any"
+        asked = f"{most}{self.need:g} mm required ({self.rule or 'no rule'})" if self.need else "no rule requires any"
         found = (f"{self.place.gap:.2f} mm, {self.place.layer} at ({self.place.x:.1f}, {self.place.y:.1f})"
                  if self.place else f"more than {self.searched:g} mm")
         apart = "; apart from the own pads below" if self.accepted else ""

@@ -148,7 +148,8 @@ def neck_widths(asked: list[tuple[str, float]], nets: list[str], rules: BoardRul
             notices.warn(f"--neck {pattern!r} matches no net to route")
         for net in hit:
             if width < rules.book.min_width(net):
-                raise SystemExit(f"--neck {net}={width:g}: the board or a rule asks {rules.book.min_width(net):g} mm")
+                raise SystemExit(f"--neck {net}={width:g}: the board or a rule requires "
+                                 f"{rules.book.min_width(net):g} mm")
             if width >= rules.width(net):
                 notices.warn(f"--neck {net}={width:g} is no thinner than its own {rules.width(net):g} mm")
             else:

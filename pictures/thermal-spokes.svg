@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 804 238" width="804" height="238">
+<title>A pad at the edge of a ground pour: upright, one of its four spokes meets no copper; turned, all four do</title>
+<style>
+  text { font-family: sans-serif; fill: #1d2b26 }
+  .good { fill: #1a7f37 } .bad { fill: #c62828 }
+  @media (prefers-color-scheme: dark) { text { fill: #e8efe9 } .good { fill: #56d364 } .bad { fill: #ff7b72 } }
+</style>
+<svg x="0" y="0" width="390" height="200" viewBox="-6.500 -3.333 13.000 6.667">
+<rect x="-9" y="-9" width="18" height="18" fill="#1f6b4f"/>
+<rect x="-9" y="-9" width="11" height="18" fill="#3f8f70"/>
+<circle r="2.4" fill="#1f6b4f"/>
+<path transform="rotate(90)" d="M0 0H2.45" stroke="#3f8f70" stroke-width="0.7"/>
+<path transform="rotate(180)" d="M0 0H2.45" stroke="#3f8f70" stroke-width="0.7"/>
+<path transform="rotate(270)" d="M0 0H2.45" stroke="#3f8f70" stroke-width="0.7"/>
+<circle r="1.6" fill="#ffe27a"/><circle r="0.8" fill="#123f2f"/></svg>
+<text x="195" y="226" font-size="15" text-anchor="middle" class="bad" font-weight="bold">Upright: 3 of 4 spokes reach the pour</text>
+<svg x="414" y="0" width="390" height="200" viewBox="-6.500 -3.333 13.000 6.667">
+<rect x="-9" y="-9" width="18" height="18" fill="#1f6b4f"/>
+<rect x="-9" y="-9" width="11" height="18" fill="#3f8f70"/>
+<circle r="2.4" fill="#1f6b4f"/>
+<path transform="rotate(45)" d="M0 0H2.45" stroke="#3f8f70" stroke-width="0.7"/>
+<path transform="rotate(135)" d="M0 0H2.45" stroke="#3f8f70" stroke-width="0.7"/>
+<path transform="rotate(225)" d="M0 0H2.45" stroke="#3f8f70" stroke-width="0.7"/>
+<path transform="rotate(315)" d="M0 0H2.45" stroke="#3f8f70" stroke-width="0.7"/>
+<circle r="1.6" fill="#ffe27a"/><circle r="0.8" fill="#123f2f"/></svg>
+<text x="609" y="226" font-size="15" text-anchor="middle" class="good" font-weight="bold">Turned by 45 degrees: 4 of 4 spokes reach the pour</text>
+</svg>

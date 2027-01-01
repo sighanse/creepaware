@@ -32,7 +32,7 @@ GitHub runs the same on every pull request, without KiCad: run the tests with Ki
 
 - Talk about anything large in an issue first.
 - A fix comes with a test that fails without it.
-- If the demo board or its tracks change, draw the README's pictures again: `python -m creepaware.tests.readme_pictures`.
+- If the demo board or its tracks change, draw the pictures again: `python -m creepaware.tests.readme_pictures`.
 - Standard library and `pcbnew` only. The one exception is `pyclipper`, and only when it is asked for (below).
 - Only the modules in `_internal/kicad/` may use `pcbnew`, which KiCad 11 no longer has. The others work with the
   items and areas these give; a board itself they only pass on.

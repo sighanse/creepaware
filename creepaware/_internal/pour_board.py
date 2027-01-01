@@ -74,7 +74,7 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--pitch", type=_pitch, default=PITCH, metavar="MM", help="about how far apart the stitching vias "
                     "stand (default: %(default)s)")
     ap.add_argument("--width", type=positive, default=PLANE_TRACK, metavar="MM", help="the narrowest neck of copper "
-                    "(default: %(default)s, or what the board's rules ask of the net's tracks if that is more)")
+                    "(default: %(default)s, or what the board's rules require of the net's tracks if that is more)")
     ap.add_argument("--cell", type=cell_size, default=CELL, help="grid step in mm, at most 0.7 of --width "
                     "(default: %(default)s)")
     ap.add_argument("--no-creepage-rules", action="store_true", help="take a board without any creepage rule too; "
