@@ -9,12 +9,20 @@ import traceback
 from pathlib import Path
 from typing import ClassVar, TextIO
 
-COMMANDS = {"route": ("route_signals", "route a board's signal nets by its own rules"),
-            "pour": ("pour_board", "draw a ground pour that keeps creepage as well, with its vias"),
-            "check": ("check_board", "measure the safety distances of a filled board"),
-            "rules": ("show_rules", "show what the board's rules require between two nets, and which rule does"),
+COMMANDS = {"rules": ("show_rules", "show which distances the board's rules require, and which rule does"),
+            "check": ("check_board", "measure the distances on a finished board, however it was routed"),
+            "route": ("route_signals", "route the signal nets so that they keep those distances"),
+            "pour": ("pour_board", "draw a ground pour that keeps them too"),
             "demo": ("demo_board", "write a small invented board to try the tools on"),
             "report": ("fault_report", "run one of these and write what a fault report needs, without the board")}
+ABOUT = "Keep creepage and clearance on two-layer KiCad boards, by the board's own rules."
+HINTS = """
+To start:
+  python creepaware demo                         # a board to try the tools on
+  python creepaware rules my-board.kicad_pcb     # first: are the rules read as you meant them?
+  python creepaware check my-board.kicad_pcb --drc
+
+`COMMAND --help` lists the options of a command, `--version` tells the version. MANUAL.md has the rest."""
 
 STOPPED = 130   # the exit code of a program stopped with Ctrl-C
 TRACE = "CREEPAWARE_TRACE"   # set by `report`: tell where in the code a stopped run stood as well
@@ -62,7 +70,8 @@ def main(argv: list[str]) -> int:
         asked = bool(argv) and argv[0] in {"-h", "--help"}
         if argv and not asked:
             print(f"creepaware: no command {argv[0]!r}", file=sys.stderr)
-        print("usage: creepaware COMMAND [options]", *(f"  {name:6} {what}" for name, (_mod, what) in COMMANDS.items()),
+        print("usage: python creepaware COMMAND [options]", "", ABOUT, "",
+              *(f"  {name:8}{what}" for name, (_mod, what) in COMMANDS.items()), HINTS,
               sep="\n", file=sys.stdout if asked else sys.stderr)
         return 0 if asked else 2
     try:

@@ -100,10 +100,13 @@ def make(path: Path, pour_x: float = POUR_X) -> None:
 @as_exit(1)
 def main(argv: list[str] | None = None) -> int:
     """Write the board, or fill a routed copy of it; exit 0."""
-    ap = argparse.ArgumentParser(prog="creepaware demo", description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("--out", type=Path, default=OUT, help="board to write (default: %(default)s)")
+    ap = argparse.ArgumentParser(
+        prog="creepaware demo", description="Write a small invented board with a mains side, its net classes and its "
+        "rules, to try the other commands on. It is no circuit to build.")
+    ap.add_argument("--out", type=Path, default=OUT, help="the board to write (default: "
+                    "out/demo/demo.kicad_pcb beside the creepaware folder)")
     ap.add_argument("--overwrite", action="store_true", help="replace the files that --out names")
-    ap.add_argument("--close", action="store_true", help="draw the GND pour too near the mains side")
+    ap.add_argument("--close", action="store_true", help="draw its GND pour too near the mains side, for check to find")
     ap.add_argument("--fill", type=Path, metavar="BOARD", help="fill the zones of BOARD in place, write no new board")
     args = ap.parse_args(argv)
     if args.fill:

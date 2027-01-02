@@ -1,4 +1,4 @@
-"""Draw the pictures of the README and the manual: a slot, the demo board routed, one with faults, and thermal spokes.
+"""Draw the pictures of the README and the manual: a slot, the demo board routed, faults on it, and thermal spokes.
 
   python -m creepaware.tests.readme_pictures      # writes pictures/*.svg anew; needs KiCad
 
@@ -6,18 +6,21 @@ test_readme_pictures.py fails when a picture no longer shows what the commands d
 """
 from __future__ import annotations
 
+import html
 import math
 import tempfile
+import textwrap
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from creepaware._internal import demo_board, gap_check, picture, route_signals
+from creepaware._internal import check_board, demo_board, gap_check, marked_copy, picture, route_signals
 
 PACKAGE = Path(__file__).resolve().parents[1]
 FOLDER = next(p for p in (PACKAGE / "pictures", PACKAGE.parent / "pictures") if p.is_dir())   # or at a repository's top
-ROUTED, CHECKED, SLOT, SPOKES = "demo-routed.svg", "demo-checked.svg", "creepage-slot.svg", "thermal-spokes.svg"
+ROUTED, CHECKED, MARKED = "demo-routed.svg", "demo-checked.svg", "demo-marked.svg"
+SLOT, SPOKES = "creepage-slot.svg", "thermal-spokes.svg"
 Point = tuple[float, float]
 
 BOARD, POUR, MAINS, LOW, HOLE = "#1f6b4f", "#3f8f70", "#f08a4b", "#ffe27a", "#123f2f"
@@ -192,6 +195,61 @@ def check_picture(board: Any, gaps: list[gap_check.Gap]) -> str:
                body)
 
 
+# --- the same board as `check --mark` leaves it ---
+
+def marked_demo(folder: Path) -> Any:
+    """Return the copy that `check --mark` writes of the demo board with its pour too near the mains side."""
+    import pcbnew
+    pcb, out = folder / "close.kicad_pcb", folder / "marked.kicad_pcb"
+    demo_board.make(pcb, demo_board.CLOSE_X)
+    if check_board.main([str(pcb), "--fill", "--mark", str(out)]) != 1:
+        raise SystemExit("check finds nothing on the faulty demo board")
+    return pcbnew.LoadBoard(str(out))
+
+
+def on_the_layer(board: Any) -> tuple[str, list[str]]:
+    """Return what stands on the layer of the marks: the circles, lines and numbers (mm), and the list beside them."""
+    import pcbnew
+    mm, (x0, y0) = pcbnew.ToMM, demo_board.CORNER
+    shapes, rows = [], []
+    for d in board.GetDrawings():
+        if board.GetLayerName(d.GetLayer()) != marked_copy.LAYER:
+            continue
+        x, y = mm(d.GetPosition().x) - x0, mm(d.GetPosition().y) - y0
+        if isinstance(d, pcbnew.PCB_TEXT):
+            if x > demo_board.SIZE[0]:
+                rows.append((y, str(d.GetText())))
+            else:
+                shapes.append(f'<text x="{x:.2f}" y="{y + 1.2:.2f}" font-size="3.6" font-weight="bold" '
+                              f'style="fill: {MARK}">{d.GetText()}</text>')
+        elif d.GetShape() == pcbnew.SHAPE_T_CIRCLE:
+            shapes.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{mm(d.GetRadius()):g}" fill="none" stroke="{MARK}" '
+                          'stroke-width="0.25"/>')
+        else:
+            a, b = d.GetStart(), d.GetEnd()
+            shapes.append(f'<path d="M{mm(a.x) - x0:.2f} {mm(a.y) - y0:.2f}L{mm(b.x) - x0:.2f} {mm(b.y) - y0:.2f}" '
+                          f'stroke="{MARK}" stroke-width="0.5"/>')
+    return "".join(sorted(shapes)), [row for _y, row in sorted(rows)]
+
+
+def mark_picture(board: Any) -> str:
+    """Return the picture of a marked copy: the board, and the list beside it with its lines broken to fit."""
+    (w, h), (shapes, rows) = demo_board.SIZE, on_the_layer(board)
+    scale, step = WIDE / w, 17.0
+    body = [f'<g transform="scale({scale:g})">', f'<rect width="{w:g}" height="{h:g}" rx="1.5" fill="{BOARD}"/>',
+            pour(board), pads(), shapes, "</g>"]
+    y = 14.0
+    for row in rows:
+        more = row.startswith(" ")   # a further line of the same number
+        for k, line in enumerate(textwrap.wrap(row.strip(), 58)):
+            x = WIDE + GAP + (16 if more or k else 0)
+            body.append(text(x, y, html.escape(line), 13).replace("middle", "start"))
+            y += step
+    return svg(2 * WIDE + GAP, max(h * scale, y - step) + 8, "The demo board marked by check --mark: each place has "
+               "a number, a circle as large as the distance required and a line along the measured way; the list "
+               "beside the board says what each is", body)
+
+
 # --- thermal spokes ---
 
 @dataclass(frozen=True)
@@ -306,6 +364,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         picture.write(FOLDER / ROUTED, demo_picture(routed_demo(Path(folder))))
         picture.write(FOLDER / CHECKED, check_picture(*faulty_demo(Path(folder))))
+        picture.write(FOLDER / MARKED, mark_picture(marked_demo(Path(folder))))
     picture.write(FOLDER / SPOKES, spoke_picture())
     picture.write(FOLDER / SLOT, slot_picture())
 

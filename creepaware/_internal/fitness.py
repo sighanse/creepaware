@@ -12,7 +12,7 @@ TRIED_ON = "linux"  # sys.platform
 IGNORE = "--ignore-inner-layers"
 
 
-def add_option(ap: argparse.ArgumentParser) -> None:
+def add_option(ap: argparse._ActionsContainer) -> None:
     """Add the option that lets a board with inner copper layers through."""
     ap.add_argument(IGNORE, action="store_true", help="take a board with more than two copper layers all the same, "
                     "as if its inner layers were empty: a via may then hit copper there, and no distance is measured")

@@ -65,79 +65,106 @@ def _shown(*defaults: object) -> str:
     return " ".join(map(str, defaults)).replace("%", "%%") or "none"
 
 
-def options(argv: list[str] | None) -> argparse.Namespace:
-    """Return the command line's options, checked; stop on a wrong one."""
-    ap = argparse.ArgumentParser(prog="creepaware route", description=(
-        "Route the signal nets of a KiCad board, keeping the board's own clearance and creepage rules."))
-    try:
-        own = board_settings.load("route")
-    except ValueError as e:
-        raise SystemExit(str(e)) from None
-    ap.add_argument("board", type=Path, nargs="?", metavar="BOARD",
-                    help=f"board to route (default: {_shown(own.pcb or 'none, so name one')})")
-    ap.add_argument("--pcb", type=Path, metavar="BOARD", help="the same; for scripts, as it can stand anywhere")
+def _which_nets(ap: argparse._ActionsContainer, own: board_settings.Defaults) -> None:
+    """Add the options that say what is routed; own: the project's defaults."""
+    ap.add_argument("--nets", nargs="+", metavar="NET", help="route only these nets")
+    ap.add_argument("--exclude", nargs="+", default=[], metavar="NET", help="leave these nets out")
+    ap.add_argument("--poured", nargs="*", default=list(own.poured), metavar="NET",
+                    help="nets you will draw as pours: not routed unless --nets names them "
+                    f"(default: {_shown(*own.poured)})")
+    ap.add_argument("--ignore-zones", action="store_true", help="route the nets that the board's own copper zones join "
+                    "too; without it they are left to those")
+    ap.add_argument("--plane-nets", nargs="*", default=list(own.plane_nets), metavar="NET",
+                    help="nets of a ground plane, left to their pour unless --planes or --nets says otherwise; no name "
+                    f"after the option: every net is a signal (default: {_shown(*own.plane_nets)})")
+    ap.add_argument("--planes", type=positive, nargs="?", const=PLANE_TRACK, default=0.0, metavar="MM",
+                    help="also route the --plane-nets, as tracks this wide (%(const)s without a number), for a pour to "
+                    "thicken later")
+
+
+def _tracks(ap: argparse._ActionsContainer) -> None:
+    """Add the options that say where tracks may go and how they look."""
+    ap.add_argument("--reserve", type=Path, metavar="BOARD", help="keep the signals off the copper zones of this "
+                    "board, where you have planned the power pours")
+    ap.add_argument("--edge-room", type=positive, nargs="?", const=EDGE_ROOM, default=0.0, metavar="MM",
+                    help="keep tracks this far off the board's edge (%(const)s without a number) where another way "
+                    "isn't much longer, so that a ground pour can run along the edge")
+    ap.add_argument("--no-tidy", action="store_true", help="leave the tracks as they were found: without it each net "
+                    "is routed once more at the end and its lines are straightened, where every distance is kept")
+
+
+def _open_nets(ap: argparse._ActionsContainer, own: board_settings.Defaults) -> None:
+    """Add the options that help a net that finds no way."""
+    grid = ap.add_mutually_exclusive_group()
+    grid.add_argument("--auto", action="store_true", help="try grid steps from coarse to fine "
+                      f"({', '.join(f'{c:g}' for c in AUTO_CELLS)} mm) until every net is complete, and keep the best; "
+                      f"negotiates {AUTO_ROUNDS} rounds unless --negotiate says otherwise")
+    grid.add_argument("--cell", type=cell_size, default=DEFAULTS.cell, metavar="MM", help="one grid step instead: a "
+                      "finer one finds narrower ways and takes longer (default: %(default)s)")
+    ap.add_argument("--tries", type=_jobs, nargs="?", const=TRIES, default=0, metavar="N",
+                    help="route again in up to N other orders of the nets (%(const)s without a number) while pads stay "
+                    "open, and keep the best, of equals the tidiest; each takes as long as the first run. Not done "
+                    "where only fixed parts are in the way")
+    ap.add_argument("--order", type=int, default=0, metavar="N",
+                    help="one other order of the nets, each number its own (default: %(default)s, shortest first)")
+    ap.add_argument("--negotiate", type=_rounds, nargs="?", const=DEFAULTS.rounds, default=0, metavar="ROUNDS",
+                    help="let nets cross at first and sort it out in rounds (%(const)s without a number), instead of "
+                    "routing one net at a time")
+    ap.add_argument("--jobs", type=_jobs, default=min(AUTO_JOBS, tries.cpus()), metavar="N",
+                    help="how many runs of --auto or --tries go at once, as far as the memory allows (default here: "
+                    "%(default)s; Linux only); the result is the same")
+    ap.add_argument("--neck", type=_neck, nargs="+", default=[], metavar="NET=MM",
+                    help="nets that may be this thin where their own width doesn't fit; only used for a net that stays "
+                    "open otherwise, and never below the board's or a rule's minimum")
+    ap.add_argument("--full-width", nargs="*", default=list(own.full_width), metavar="NAME",
+                    help="nets or net classes that carry current: a warning when --neck leaves one thin, as for the "
+                    f"--poured nets and those {WIDE:g} mm wide or more (default: {_shown(*own.full_width)})")
+
+
+def _results(ap: argparse._ActionsContainer, own: board_settings.Defaults) -> None:
+    """Add the options that say what is written, and where."""
     ap.add_argument("--out", type=Path, default=own.out,
-                    help="routed copy, anywhere (default: "
+                    help="the routed copy, anywhere (default: "
                     f"{_shown(own.out or 'out/<board>-signals.kicad_pcb')}); "
                     "a filled copy, KiCad's reports and copies of the rules go beside it")
     ap.add_argument("--overwrite", action="store_true", help="let --out and --mark replace files from an earlier run "
                     "outside out/ too (never the input boards)")
-    ap.add_argument("--poured", nargs="*", default=list(own.poured), metavar="NET",
-                    help="nets that power pours carry, not routed unless --nets names them "
-                    f"(default: {_shown(*own.poured)})")
-    ap.add_argument("--ignore-zones", action="store_true", help="route the nets that the board's own copper zones join "
-                    "too; without it they are left to those")
-    ap.add_argument("--nets", nargs="+", help="route only these nets (KiCad wildcards)")
-    ap.add_argument("--exclude", nargs="+", default=[], help="leave these nets out (wildcards)")
-    grid = ap.add_mutually_exclusive_group()
-    grid.add_argument("--cell", type=cell_size, default=DEFAULTS.cell, help="grid step in mm (default: %(default)s)")
-    grid.add_argument("--auto", action="store_true", help="try grid steps from coarse to fine "
-                      f"({', '.join(f'{c:g}' for c in AUTO_CELLS)} mm) until every net is complete, keep the best; "
-                      f"negotiates {AUTO_ROUNDS} rounds unless --negotiate says otherwise")
-    ap.add_argument("--jobs", type=_jobs, default=min(AUTO_JOBS, tries.cpus()), metavar="N",
-                    help="--auto, --tries: runs at once, as far as the memory goes (default here: %(default)s; Linux "
-                    "only); the result is the same")
-    ap.add_argument("--neck", type=_neck, nargs="+", default=[], metavar="NET=MM",
-                    help="nets (wildcards) that may be routed this thin where their own width doesn't fit; only "
-                    "used for a net that stays open otherwise, and never below the board's or a rule's minimum")
-    ap.add_argument("--full-width", nargs="*", default=list(own.full_width), metavar="NAME",
-                    help="nets or net classes (wildcards) that carry current: a warning when --neck leaves one thin, "
-                    f"as for the --poured nets and those {WIDE:g} mm wide or more "
-                    f"(default: {_shown(*own.full_width)})")
-    ap.add_argument("--reserve", type=Path, help="board whose copper zones (the planned power pours) "
-                    "the signals keep clear of")
-    ap.add_argument("--negotiate", type=_rounds, nargs="?", const=DEFAULTS.rounds, default=0, metavar="ROUNDS",
-                    help="route by negotiated congestion (default %(const)s rounds) instead of one net at a time")
-    ap.add_argument("--plane-nets", nargs="*", default=list(own.plane_nets), metavar="NET",
-                    help="nets of a ground plane (wildcards), left to their pour unless --planes or --nets says "
-                    "otherwise; none after the option: every net is a signal "
-                    f"(default: {_shown(*own.plane_nets)})")
-    ap.add_argument("--planes", type=positive, nargs="?", const=PLANE_TRACK, default=0.0, metavar="MM",
-                    help="also route the --plane-nets as MM wide tracks (default %(const)s), the "
-                    "skeleton a pour then thickens")
-    ap.add_argument("--order", type=int, default=0, metavar="N",
-                    help="route the nets in another order, each number its own, worth a few tries (default: "
-                    "%(default)s, shortest first)")
-    ap.add_argument("--tries", type=_jobs, nargs="?", const=TRIES, default=0, metavar="N",
-                    help="when pads stay open, route again in up to N other orders (default %(const)s) and keep the "
-                    "best; each takes as long as the first run. Not done where only fixed parts are in the way")
-    ap.add_argument("--edge-room", type=positive, nargs="?", const=EDGE_ROOM, default=0.0, metavar="MM",
-                    help="keep tracks this far off the board's edge (default %(const)s) where another way isn't much "
-                    "longer, so that a ground pour can run along the edge")
-    ap.add_argument("--no-tidy", action="store_true", help="leave the tracks as they were found: without it each net "
-                    "is routed once more at the end and its lines are straightened, where every distance is kept")
-    json_report.add_options(ap, "complete nets, whole planes and the reasons' text (their fields say the same)")
-    ap.add_argument("--no-drc", action="store_true", help="skip KiCad's DRC of the result and the check of its safety "
-                    "distances with the pours filled")
-    notices.add_option(ap)
-    board_settings.add_degree(ap, own.degree)
-    picture.add_option(ap)
     marked_copy.add_option(ap)
-    fitness.add_option(ap)
-    ap.add_argument("--no-creepage-rules", action="store_true", help="route a board without any creepage rule too, "
-                    "such as one with low voltages only; its distances are then not measured")
+    picture.add_option(ap)
+    json_report.add_options(ap, "complete nets, whole planes and the reasons' text (their fields say the same)")
     ap.add_argument("-v", "--verbose", action="store_true", help="print what is done with each net; without it "
                     "a long run only says now and then how far it is")
+
+
+def _checks(ap: argparse._ActionsContainer, own: board_settings.Defaults) -> None:
+    """Add the options that say what is judged, and how strictly."""
+    notices.add_option(ap)
+    board_settings.add_degree(ap, own.degree)
+    ap.add_argument("--no-creepage-rules", action="store_true", help="route a board without any creepage rule too, "
+                    "such as one with low voltages only; its distances are then not measured")
+    ap.add_argument("--no-drc", action="store_true", help="skip KiCad's DRC of the result and the check of its safety "
+                    "distances with the pours filled")
+    fitness.add_option(ap)
+
+
+def options(argv: list[str] | None) -> argparse.Namespace:
+    """Return the command line's options, checked; stop on a wrong one."""
+    ap = argparse.ArgumentParser(
+        prog="creepaware route", usage="%(prog)s BOARD [options]",
+        description="Route the signal nets of a KiCad board so that they keep the clearance and creepage its own rules "
+        "require. The board itself is never changed: the result is a copy.")
+    try:
+        own = board_settings.load("route")
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    ap.add_argument("board", type=Path, nargs="?", metavar="BOARD", help="the board to route"
+                    + (f" (default: {_shown(own.pcb)})" if own.pcb else ""))
+    ap.add_argument("--pcb", type=Path, metavar="BOARD", help="the same; for scripts, as it can stand anywhere")
+    _which_nets(ap.add_argument_group("which nets", "names may hold the wildcards * and ?"), own)
+    _tracks(ap.add_argument_group("how the tracks run"))
+    _open_nets(ap.add_argument_group("when a net stays open"), own)
+    _results(ap.add_argument_group("results"), own)
+    _checks(ap.add_argument_group("what is checked"), own)
     args = ap.parse_intermixed_args(argv)   # BOARD may stand after options too
     if args.board and args.pcb:
         ap.error("name the board once: BOARD or --pcb BOARD")

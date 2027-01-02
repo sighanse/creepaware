@@ -49,7 +49,7 @@ class Problem:
     ways: tuple[tuple[tuple[float, float], ...], ...] = ()   # lines to draw between them
 
 
-def add_option(ap: argparse.ArgumentParser) -> None:
+def add_option(ap: argparse._ActionsContainer) -> None:
     """Add the option that asks for a picture."""
     ap.add_argument("--picture", type=json_report.file_type(".svg"), metavar="FILE.svg",
                     help="draw the board and each problem found, for a browser")
@@ -59,7 +59,8 @@ def of_gap(gap: gap_check.Gap, title: str) -> Problem:
     """Return a place too close as a problem."""
     layer = SIDES.index(gap.layer) if gap.layer in SIDES else None
     way = tuple((x, y) for x, y, _side in gap.path)
-    return Problem(title, gap_check.line(gap), gap.x, gap.y, layer, gap.need, (gap.net, gap.other), (way,) * bool(way))
+    text = gap_check.line(gap).removeprefix("TOO CLOSE: ").removeprefix("accepted, ")   # the title says so already
+    return Problem(title, text, gap.x, gap.y, layer, gap.need, (gap.net, gap.other), (way,) * bool(way))
 
 
 def _clean(text: str) -> str:

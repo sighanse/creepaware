@@ -45,7 +45,8 @@ def test_the_check_draws_what_it_prints(tmp_path: Path, capsys: pytest.CaptureFi
     lines = words(drawing)
     assert told
     for text in told:
-        assert text.split(" at (")[0] in " ".join(lines)
+        assert text.split(" at (")[0].removeprefix("TOO CLOSE: ") in " ".join(lines)
+    assert "Too close" in " ".join(lines)
     check_board.main([str(board), "--picture", str(file)])
     assert file.read_text(encoding="utf-8") == drawing
 

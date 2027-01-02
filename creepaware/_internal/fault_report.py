@@ -287,7 +287,10 @@ def compose(sections: Iterable[tuple[str, list[str]]], replaced: bool) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """Run the command given and write its report; return 0 once that is written, however the command ended."""
-    ap = argparse.ArgumentParser(prog="creepaware report", description=(__doc__ or "").splitlines()[0])
+    ap = argparse.ArgumentParser(
+        prog="creepaware report", usage="%(prog)s [--out FILE.md] [--names] COMMAND [its options]",
+        description="Run a command and write what a fault report needs: versions, options, rules and output, without "
+        "the board and with its names replaced. Nothing is sent: read the file before you pass it on.")
     # as text, not a Path: argparse then looks at the default as well
     ap.add_argument("--out", type=report_file, default="creepaware-report.md", metavar="FILE.md",
                     help="where to write it (default: %(default)s in this folder); only an earlier report is replaced")

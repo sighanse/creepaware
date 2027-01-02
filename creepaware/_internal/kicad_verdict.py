@@ -137,7 +137,7 @@ def alongside(pcb: Path, *, creepage: bool) -> Iterator[Callable[[], Verdict]]:
             raise
 
 
-def add_option(ap: argparse.ArgumentParser) -> None:
+def add_option(ap: argparse._ActionsContainer) -> None:
     """Add the option that asks for KiCad's DRC too."""
     ap.add_argument("--drc", action="store_true", help="run KiCad's DRC on the board as well (kicad-cli), for one "
                     "verdict on both; a big board takes minutes")

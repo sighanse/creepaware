@@ -39,6 +39,20 @@ def test_each_command_runs_from_another_folder(name: str, tmp_path: Path) -> Non
     assert done.stdout.startswith(f"usage: creepaware {name} ")
 
 
+def test_the_documents_name_only_options_that_exist() -> None:
+    """An option in README.md or the manual is one a command's --help lists; those of other programs are named here."""
+    pytest.importorskip("pcbnew")
+    known = {"--help", "--version", "--stop-on-error"}   # the last is kicad-cli's
+    for name in command.COMMANDS:
+        told = subprocess.run([sys.executable, str(FOLDER), name, "--help"], capture_output=True, encoding="utf-8",
+                              check=True).stdout
+        assert "pcbnew" not in told   # help is for users: what the code needs stands in the modules
+        known |= set(re.findall(r"^  (?:-\w, )?(--[a-z][a-z-]+)", told, re.MULTILINE))
+    for document in ("README.md", "MANUAL.md"):
+        text = next(p for p in (FOLDER / document, FOLDER.parent / document) if p.is_file()).read_text(encoding="utf-8")
+        assert set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", text)) <= known, document
+
+
 def test_a_fault_of_our_own_is_no_verdict(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """Python ends with 1 for an error nobody catches, and 1 from check means: places too close."""
     def broken(_argv: list[str]) -> int:

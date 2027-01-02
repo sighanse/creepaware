@@ -73,33 +73,44 @@ def _pitch(text: str) -> float:
 
 def options(argv: list[str] | None) -> argparse.Namespace:
     """Return the command line's options, checked; stop on a wrong one."""
-    ap = argparse.ArgumentParser(prog="creepaware pour", description=(__doc__ or "").splitlines()[0])
+    ap = argparse.ArgumentParser(
+        prog="creepaware pour", usage="%(prog)s BOARD [options]",
+        description="Draw a ground pour that keeps creepage as well as clearance, on both sides of the board, with its "
+        "vias. The board itself is never changed: the result is a copy. If the board has a ground zone, choose "
+        "--keep-outline or --replace.")
     try:
         own = board_settings.load("route")   # what a ground plane is called is the same for both commands
     except ValueError as e:
         raise BoardError(str(e)) from None
-    ap.add_argument("pcb", type=Path, metavar="BOARD", help="board to draw the pour on, routed as a rule")
-    ap.add_argument("--net", help="the net of the pour (default: the board's ground plane, by the name(s) "
-                    f"{' '.join(own.plane_nets).replace('%', '%%') or 'none'})")
-    ap.add_argument("--out", type=Path, help="copy with the pour, filled (default: out/<board>-poured.kicad_pcb)")
-    ap.add_argument("--overwrite", action="store_true", help="let --out and --mark replace files from an earlier run "
-                    "outside out/ too (never the input board)")
-    ap.add_argument("--replace", action="store_true", help="take the net's own zones off first (not those of parts); "
-                    "without it they stay as they are, and may be too close themselves")
-    ap.add_argument("--keep-outline", action="store_true", help="take them off as --replace does, and keep the new "
-                    "pour inside their outlines, on each side of the board")
-    ap.add_argument("--pitch", type=_pitch, default=PITCH, metavar="MM", help="about how far apart the stitching vias "
-                    "stand (default: %(default)s)")
-    ap.add_argument("--width", type=positive, default=PLANE_TRACK, metavar="MM", help="the narrowest neck of copper "
-                    "(default: %(default)s, or what the board's rules require of the net's tracks if that is more)")
-    ap.add_argument("--cell", type=cell_size, default=CELL, help="grid step in mm, at most 0.7 of --width "
-                    "(default: %(default)s)")
-    ap.add_argument("--no-creepage-rules", action="store_true", help="take a board without any creepage rule too; "
-                    "its distances are then not measured")
-    ap.add_argument("--json", type=json_report.json_file, metavar="FILE", help="write the result here as well")
-    marked_copy.add_option(ap)
-    notices.add_option(ap)
-    board_settings.add_degree(ap, own.degree)
+    ap.add_argument("pcb", type=Path, metavar="BOARD", help="the board to draw the pour on, its signals routed")
+    where = ap.add_argument_group("where the pour goes")
+    where.add_argument("--net", help="the net of the pour (default: the ground plane, "
+                       f"{' or '.join(own.plane_nets).replace('%', '%%') or 'none named'})")
+    where.add_argument("--keep-outline", action="store_true", help="put the new pour in place of the net's own zones "
+                       "and keep it inside their outlines, on each side of the board")
+    where.add_argument("--replace", action="store_true", help="take the net's own zones off first (not those of parts) "
+                       "and pour wherever the rules let it; without this or --keep-outline they stay, and may be too "
+                       "close themselves")
+    shape = ap.add_argument_group("how it is drawn")
+    shape.add_argument("--pitch", type=_pitch, default=PITCH, metavar="MM", help="about how far apart the vias stand "
+                       "that join the two sides (default: %(default)s)")
+    shape.add_argument("--width", type=positive, default=PLANE_TRACK, metavar="MM", help="the narrowest neck of copper "
+                       "(default: %(default)s, or what the board's rules require of the net's tracks if that is more)")
+    shape.add_argument("--cell", type=cell_size, default=CELL, metavar="MM", help="grid step, at most 0.7 of --width: "
+                       "a finer one finds narrower ways and takes longer (default: %(default)s)")
+    results = ap.add_argument_group("results")
+    results.add_argument("--out", type=Path, help="the copy with the pour, filled (default: "
+                         "out/<board>-poured.kicad_pcb)")
+    results.add_argument("--overwrite", action="store_true", help="let --out and --mark replace files from an earlier "
+                         "run outside out/ too (never the input board)")
+    marked_copy.add_option(results)
+    results.add_argument("--json", type=json_report.json_file, metavar="FILE", help="write the result for other "
+                         "programs too")
+    what = ap.add_argument_group("what is checked")
+    notices.add_option(what)
+    board_settings.add_degree(what, own.degree)
+    what.add_argument("--no-creepage-rules", action="store_true", help="take a board without any creepage rule too; "
+                      "its distances are then not measured")
     args = ap.parse_args(argv)
     args.plane_nets = own.plane_nets
     args.replace = args.replace or args.keep_outline

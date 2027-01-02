@@ -32,9 +32,9 @@ def told() -> list[str]:
     return list(_told)
 
 
-def add_option(ap: argparse.ArgumentParser) -> None:
+def add_option(ap: argparse._ActionsContainer) -> None:
     """Add --strict to a command's options."""
-    ap.add_argument("--strict", action="store_true", help="end with 1 on any warning too, such as a rule that fits "
+    ap.add_argument("--strict", action="store_true", help="let any warning fail the run too, such as a rule that fits "
                     "nothing on the board")
 
 
