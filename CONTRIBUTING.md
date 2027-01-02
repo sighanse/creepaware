@@ -59,6 +59,8 @@ number:
 | `test_random_pours 0 100` | Routes such boards, pours ground on them and lets KiCad's DRC judge the result, its creepage check included. About 12 s each |
 | `test_random_gaps 0 500` | Measures boards with the distance check and with a second calculation that shares no code with it |
 | `test_nearest 0 100` | The same for the nearest places of `check BOARD NET NET` and `--distances`, which are farther apart |
+| `test_air_gaps 0 300` | Measures the clearance on random boards and compares it with a second calculation |
+| `test_pours 0 300` | Has KiCad fill the zones of random boards, and measures the gaps between them a second time. 1 to 3 s each |
 | `test_random_rules 0 200` | Puts pairs of copper under random rules and compares the distance read here with the one KiCad's DRC names. About 2 s each |
 | `test_turned_boards 0 200` | Moves, turns and flips boards and renames their nets: the distances must stay the same. Add a board file of your own at the end to test that |
 | `test_damaged_files 0 200` | Cuts off and scrambles the board, project and rule files: the commands must stop with a message or give a verdict. It lists every damage after which fewer places are too close, for you to judge |

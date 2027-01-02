@@ -13,7 +13,7 @@ COMMANDS = {"route": ("route_signals", "route a board's signal nets by its own r
             "pour": ("pour_board", "draw a ground pour that keeps creepage as well, with its vias"),
             "check": ("check_board", "measure the safety distances of a filled board"),
             "rules": ("show_rules", "show what the board's rules require between two nets, and which rule does"),
-            "demo": ("demo_board", "write a small invented board to try both on"),
+            "demo": ("demo_board", "write a small invented board to try the tools on"),
             "report": ("fault_report", "run one of these and write what a fault report needs, without the board")}
 
 STOPPED = 130   # the exit code of a program stopped with Ctrl-C

@@ -7,6 +7,9 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+### Fixed
+- The manual says where the safety distances are in the JSON report of `route` and `pour`, under `distances`, and names every field of a
+  gap.
 
 ## [0.4.0] - 2027-01-02
 ### Added
