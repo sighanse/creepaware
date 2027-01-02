@@ -1,6 +1,6 @@
-"""Show what a board's own rules ask between two nets, and which setting asks it (needs pcbnew).
+"""Show what a board's own rules require between two nets, and which rule does (needs pcbnew).
 
-  python creepaware rules BOARD               # every kind of net pair a custom rule asks something of
+  python creepaware rules BOARD               # every kind of net pair a custom rule requires something of
   python creepaware rules BOARD LIVE GND      # one pair: the distances, every rule that fits, the nets' sizes
   python creepaware rules BOARD LIVE GND --json out/rules.json   # for other programs too (json_report.py)
 
@@ -106,7 +106,7 @@ def _where(found: list[str], every: int) -> str:
 
 
 def groups(book: kr.RuleBook, nets: Sequence[str]) -> list[tuple[Asked, list[tuple[str, str]]]]:
-    """Return the net pairs a custom rule asks something of, by what is asked, the largest creepage first."""
+    """Return the net pairs a custom rule requires something of, by what is asked, the largest creepage first."""
     known: dict[tuple[str, str], Asked] = {}   # nets no rule can tell apart share an answer
     pairs: dict[Asked, list[tuple[str, str]]] = collections.defaultdict(list)   # by the distances and what sets them
     fits: dict[Asked, dict[Fit, None]] = collections.defaultdict(dict)          # every rule behind them, in order
@@ -167,11 +167,17 @@ def pair_lines(book: kr.RuleBook, a: str, b: str, got: Asked) -> list[str]:
 @as_exit(2)
 def main(argv: list[str] | None = None) -> int:
     """Print what the rules ask of one pair of nets, or of every pair a custom rule fits."""
-    ap = argparse.ArgumentParser(prog="creepaware rules", description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("pcb", type=Path, help="board; its .kicad_pro and .kicad_dru are read from beside it")
-    ap.add_argument("nets", nargs="*", metavar="NET", help="two nets; none: every kind of pair a "
-                    "custom rule fits. Before a name that starts with a minus put --: rules BOARD -- -HV GND")
-    ap.add_argument("--json", type=json_report.json_file, metavar="FILE", help="write the result here as well")
+    ap = argparse.ArgumentParser(
+        prog="creepaware rules", usage="%(prog)s BOARD [NET NET] [--json FILE]",
+        description="Show which distances a board's own rules require between two nets, and which rule does. Look at "
+        "this before you trust a pass. Nothing on the board is measured.")
+    ap.add_argument("pcb", type=Path, metavar="BOARD",
+                    help="the board; its .kicad_pro and .kicad_dru are read from beside it")
+    ap.add_argument("nets", nargs="*", metavar="NET", help="two nets; without them: each net class with its nets, and "
+                    "every kind of pair a custom rule fits. Before a name that starts with a minus put --: "
+                    "rules BOARD -- -HV GND")
+    ap.add_argument("--json", type=json_report.json_file, metavar="FILE",
+                    help="write the result for other programs too")
     args, unknown = ap.parse_known_args(argv)
     if unknown:
         ap.error(f"no option {' '.join(unknown)}; before a net whose name starts with a minus put --: "

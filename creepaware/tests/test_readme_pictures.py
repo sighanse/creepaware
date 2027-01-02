@@ -11,7 +11,7 @@ import pytest
 from creepaware.tests import readme_pictures as rp
 
 
-@pytest.mark.parametrize("name", [rp.ROUTED, rp.CHECKED, rp.SLOT, rp.SPOKES])
+@pytest.mark.parametrize("name", [rp.ROUTED, rp.CHECKED, rp.MARKED, rp.SLOT, rp.SPOKES])
 def test_a_picture_draws_and_does_nothing_else(name: str) -> None:
     """No script, no event and nothing fetched from elsewhere."""
     text = (rp.FOLDER / name).read_text(encoding="utf-8")
@@ -68,6 +68,19 @@ def test_the_demo_picture_shows_the_tracks_route_makes(tmp_path: Path) -> None:
     assert rp.tracks(board) in drawn, "run python -m creepaware.tests.readme_pictures"
     assert rp.links() + rp.pads() in drawn
     assert "After creepaware route" in rp.demo_picture(board)   # the script still draws it
+
+
+def test_the_mark_picture_shows_the_marked_copy(tmp_path: Path) -> None:
+    """Marked again, the copy has the circles, lines, numbers and list of the picture."""
+    pytest.importorskip("pcbnew")
+    if not shutil.which("kicad-cli"):
+        pytest.skip("needs kicad-cli to fill the pour")
+    drawn = (rp.FOLDER / rp.MARKED).read_text(encoding="utf-8")
+    shapes, rows = rp.on_the_layer(board := rp.marked_demo(tmp_path))
+    assert shapes in drawn, "run python -m creepaware.tests.readme_pictures"
+    assert len(rows) > 1
+    shown = [line for line in rp.mark_picture(board).splitlines() if line.startswith("<text")]
+    assert all(line in drawn for line in shown), "run python -m creepaware.tests.readme_pictures"
 
 
 def test_the_check_picture_shows_what_check_finds(tmp_path: Path) -> None:

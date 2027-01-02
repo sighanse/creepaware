@@ -61,27 +61,33 @@ class Input:
 
 def options(argv: list[str] | None) -> argparse.Namespace:
     """Return the command line's options, checked; stop on a wrong one."""
-    ap = argparse.ArgumentParser(prog="creepaware check", description=(__doc__ or "").splitlines()[0])
+    ap = argparse.ArgumentParser(
+        prog="creepaware check", usage="%(prog)s BOARD [NET NET] [options]",
+        description="Measure creepage and clearance between the nets of a finished board, and compare them with what "
+        "the board's own rules require. The board itself is never changed.")
     try:
         own = board_settings.load("check")
     except ValueError as e:
         raise BoardError(str(e)) from None
     ap.add_argument("pcb", type=Path, nargs="?" if own.pcb else None, default=own.pcb,
-                    help=f"filled board (default: {str(own.pcb or 'none, so name one').replace('%', '%%')})")
+                    metavar="BOARD", help="the board, its copper zones filled"
+                    + (f" (default: {str(own.pcb).replace('%', '%%')})" if own.pcb else ""))
     ap.add_argument("nets", nargs="*", metavar="NET", help="two nets: only how near they come. The board must be named "
                     "then. Before a name that starts with a minus put --: check BOARD -- -HV GND")
-    ap.add_argument("--fill", action="store_true", help="fill the copper zones anew before measuring, in a copy "
-                    "(kicad-cli); without it they are taken as they were last filled and saved")
-    kicad_verdict.add_option(ap)
-    notices.add_option(ap)
-    json_report.add_options(ap, "accepted gaps, the way between two nets and KiCad's warnings")
-    distance_table.add_option(ap)
-    board_settings.add_degree(ap, own.degree)
-    picture.add_option(ap)
-    marked_copy.add_option(ap)
-    ap.add_argument("--overwrite", action="store_true", help="let --mark replace a board from an earlier run outside "
-                    "out/")
-    fitness.add_option(ap)
+    what = ap.add_argument_group("what is checked")
+    what.add_argument("--fill", action="store_true", help="fill the copper zones anew before measuring, in a copy "
+                      "(kicad-cli); without it they are taken as they were last filled and saved")
+    kicad_verdict.add_option(what)
+    notices.add_option(what)
+    board_settings.add_degree(what, own.degree)
+    fitness.add_option(what)
+    results = ap.add_argument_group("results")
+    marked_copy.add_option(results)
+    results.add_argument("--overwrite", action="store_true", help="let --mark replace a board from an earlier run "
+                         "outside out/")
+    picture.add_option(results)
+    distance_table.add_option(results)
+    json_report.add_options(results, "accepted gaps, the way between two nets and KiCad's warnings")
     args = ap.parse_args(argv)
     json_report.begin(args.json, "gap_check", args.pcb)
     json_report.clear(args.picture)
@@ -164,7 +170,7 @@ def to_show(gaps: Sequence[gap_check.Gap], kicad: kicad_verdict.Verdict | None) 
     faults = kicad.errors if kicad else []
     shown += [picture.Problem(f"KiCad's DRC, {f.kind}", f.text, f.x, f.y)
               for f in faults if f.x is not None and f.y is not None]
-    return shown + [picture.of_gap(g, "Accepted: a part's own pads") for g in gaps if g.part]
+    return shown + [picture.of_gap(g, "Accepted") for g in gaps if g.part]
 
 
 def whole_board(args: argparse.Namespace, got: Input) -> int:

@@ -23,7 +23,7 @@ You need KiCad 10 with its Python (3.11 or newer). A C compiler is optional.
 
 ```
 python -m pip install -r requirements-dev.txt     # pytest, ruff, mypy, pyclipper
-python -m pytest creepaware/tests     # some minutes; without pcbnew or a C compiler their tests are skipped
+python -m pytest creepaware/tests     # some minutes; without pcbnew, a C compiler or pyclipper their tests are skipped
 ruff check .
 mypy creepaware
 ```

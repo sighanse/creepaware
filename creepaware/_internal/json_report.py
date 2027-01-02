@@ -46,9 +46,9 @@ def file_type(ending: str) -> Callable[[str], Path]:
 json_file = file_type(".json")
 
 
-def add_options(ap: argparse.ArgumentParser, left_out: str) -> None:
+def add_options(ap: argparse._ActionsContainer, left_out: str) -> None:
     """Add --json and --json-brief to a command's options; left_out: what the brief report does without."""
-    ap.add_argument("--json", type=json_file, metavar="FILE", help="write the result here as well")
+    ap.add_argument("--json", type=json_file, metavar="FILE", help="write the result for other programs too")
     ap.add_argument("--json-brief", action="store_true", help=f"leave {left_out} out of the --json report")
 
 

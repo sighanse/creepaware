@@ -25,7 +25,7 @@ ROW = 2.5                # mm from one line of the list to the next
 SPOT = 1.0               # mm, the circle's radius where no distance is asked
 
 
-def add_option(ap: argparse.ArgumentParser) -> None:
+def add_option(ap: argparse._ActionsContainer) -> None:
     """Add --mark to a command's options; it heeds the command's --overwrite."""
     ap.add_argument("--mark", type=json_report.file_type(".kicad_pcb"), metavar="FILE.kicad_pcb",
                     help=f"write a copy of the board with each problem marked on a layer called {LAYER}, for KiCad")

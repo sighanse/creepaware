@@ -78,7 +78,7 @@ def load(table: str, file: Path = FILE) -> Defaults:
                     tuple(own.get("plane_nets", PLANE_NETS)))
 
 
-def add_degree(ap: argparse.ArgumentParser, default: int) -> None:
+def add_degree(ap: argparse._ActionsContainer, default: int) -> None:
     """Add --pollution-degree to a command's options."""
     ap.add_argument("--pollution-degree", type=int, choices=surface.GROOVES, default=default, dest="degree",
                     help="how much dirt and damp the board meets (IEC 60664-1): a slot counts from "

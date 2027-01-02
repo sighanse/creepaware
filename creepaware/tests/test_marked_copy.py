@@ -60,7 +60,7 @@ def test_a_mark_is_at_its_place(board: Path, tmp_path: Path) -> None:
     assert (circle.GetCenter().x / 1e6, circle.GetCenter().y / 1e6, circle.GetRadius() / 1e6) == (70, 60, 6.4)
     assert math.dist(line.GetStart(), line.GetEnd()) / 1e6 == pytest.approx(math.hypot(2, 1))
     assert "1" in texts
-    assert any("TOO CLOSE: GND / A\N{REPLACEMENT CHARACTER}, bottom, 5.00 mm of 6.4" in t for t in texts)
+    assert any("Too close. GND / A\N{REPLACEMENT CHARACTER}, bottom, 5.00 mm of 6.4" in t for t in texts)
 
 
 def test_numbers_and_list_go_together_and_can_be_read(board: Path, tmp_path: Path) -> None:
@@ -132,7 +132,10 @@ def test_the_command_marks_what_it_prints(board: Path, tmp_path: Path, capsys: p
     lines = told([str(board), "--mark", str(out)])
     assert lines
     listed = "\n".join(marks(out)[1])
-    assert all(line in listed for line in lines)
+    for line in lines:   # under a title that says what the first words on the screen say
+        assert line.removeprefix("TOO CLOSE: ").removeprefix("accepted, ") in listed
+    assert ". Too close" not in listed
+    assert "  Too close" in listed
     assert board.read_bytes() == before
     assert told([str(out)]) == lines
 

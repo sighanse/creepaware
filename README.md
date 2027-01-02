@@ -85,13 +85,13 @@ verdict on both: nothing wrong found
 | see the faults in KiCad | `check BOARD --mark out/marked.kicad_pcb` (a copy with each place marked; `route` and `pour` have it too) |
 | know how near two nets come | `check BOARD LINE GND` |
 | route the signals | `route BOARD` (into a copy, which is then checked) |
-| pour ground | `pour BOARD` (into a copy, which is then checked) |
+| pour ground | `pour BOARD` (into a copy, which is then checked; `--keep-outline` keeps it inside the ground zone you have drawn) |
 | report a fault in creepaware | `report COMMAND ...` (without the board) |
 
 - **Exit code 0** means that nothing **that was measured** is too close, and that every net is complete (`route`) or every pad of
   the net is joined (`pour`).
 - **In automatic checks** use `--strict`, so that warnings fail too.
-- `COMMAND --help` lists all options. The manual has [recipes for common tasks](MANUAL.md#common-tasks), such as a check with every
+- `COMMAND --help` lists all options by what they are for. The manual has [recipes for common tasks](MANUAL.md#common-tasks), such as a check with every
   Gerber export.
 
 **With an AI assistant:** the folder `creepaware` holds [instructions for it](creepaware/SKILL.md), in the open

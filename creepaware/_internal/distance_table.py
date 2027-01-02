@@ -28,11 +28,11 @@ NOT_SEEN = (
 )
 
 
-def add_option(ap: argparse.ArgumentParser) -> None:
+def add_option(ap: argparse._ActionsContainer) -> None:
     """Add --distances to a command's options."""
     ap.add_argument("--distances", type=json_report.file_type(".md"), metavar="FILE.md",
                     help="write a table of the nearest places too, for every two net classes a rule requires a "
-                    "distance between, also where they are far enough; takes some times longer")
+                    "distance between, also where they are far enough; takes several times as long")
 
 
 def _plain(text: str) -> str:

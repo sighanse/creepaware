@@ -15,6 +15,10 @@ that is too close.
   `check --mark` does: what is too close, KiCad's new errors and the pads that aren't joined.
 
 ### Changed
+- The help of each command groups its options by what they are for, and `--help` alone says how to start. No option has changed.
+- The manual has a table for choosing where ground goes, lists the fields of the JSON report by command, and shows a marked board. It no
+  longer suggests `pour --replace` first, which lets ground go between mains parts.
+- In the list of `--mark` and the picture of `--picture` a place no longer says twice that it is too close.
 - `route --tries` takes the tidiest of the orders that leave as many pads open: shorter tracks, fewer vias and bends. Until now it
   took the first of them.
 - The list beside the marks of `--mark` says why the run failed, and `route --picture` also shows pads that a pour or a track doesn't
