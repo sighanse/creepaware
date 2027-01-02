@@ -83,6 +83,75 @@ def test_pitch_sets_the_vias(routed: Path, tmp_path: Path) -> None:
     assert counts[1] < counts[0] / 2
 
 
+def outside(before: Path, after: Path) -> float:
+    """Return how much copper (mm2) of after's ground zones and new vias lies outside before's ground zones.
+
+    Worked out from the two files alone. A line of 2 um round the old outlines is left to rounding.
+    """
+    old, new = pcbnew.LoadBoard(str(before)), pcbnew.LoadBoard(str(after))
+    there, out = {tuple(via.GetPosition()) for via in old.GetTracks() if via.GetClass() == "PCB_VIA"}, 0.0
+    for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
+        drawn, copper = pcbnew.SHAPE_POLY_SET(), pcbnew.SHAPE_POLY_SET()
+        for zone in old.Zones():
+            if zone.GetNetname() == "GND" and not zone.GetIsRuleArea() and zone.IsOnLayer(layer):
+                drawn.BooleanAdd(zone.Outline())
+        drawn.Inflate(2000, pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, 100)
+        for zone in new.Zones():
+            if zone.GetNetname() == "GND" and not zone.IsTeardropArea() and zone.HasFilledPolysForLayer(layer):
+                copper.BooleanAdd(zone.GetFilledPolysList(layer))
+        for via in new.GetTracks():
+            if via.GetClass() == "PCB_VIA" and tuple(via.GetPosition()) not in there:
+                via.TransformShapeToPolygon(copper, layer, 0, 1000, pcbnew.ERROR_INSIDE)
+        copper.BooleanSubtract(drawn)
+        out += copper.Area() / 1e12
+    return out
+
+
+def test_the_outline_is_kept(routed: Path, tmp_path: Path) -> None:
+    """With --keep-outline no copper leaves the zones that were drawn; with --replace some does."""
+    code, report = run(routed, tmp_path / "kept.kicad_pcb", "--keep-outline")
+    assert code == 0
+    assert (report["zones_taken_off"], report["zones"]) == (2, 2)
+    assert report["stitching_vias"] > 50
+    assert outside(routed, tmp_path / "kept.kicad_pcb") == 0
+    run(routed, tmp_path / "wide.kicad_pcb", "--replace")
+    assert outside(routed, tmp_path / "wide.kicad_pcb") > 100
+
+
+def test_an_outline_with_a_hole_on_one_side(routed: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The hole stays free, the other side gets no copper and so no vias, and a pad left out is named."""
+    board = pcbnew.LoadBoard(str(routed))
+    for zone in list(board.Zones()):
+        if zone.IsOnLayer(pcbnew.B_Cu):
+            board.Delete(zone)
+    zone = board.Zones()[0]
+    box, mm = zone.GetBoundingBox(), pcbnew.FromMM
+    at = next(p for f in board.Footprints() if f.GetReference() == "J3" for p in f.Pads() if p.GetNetname() == "GND"
+              ).GetPosition()
+    assert box.Contains(at)
+    hole = zone.Outline().NewHole()
+    for dx, dy in ((-3, -3), (3, -3), (3, 3), (-3, 3)):
+        zone.Outline().Append(at.x + mm(dx), at.y + mm(dy), 0, hole)
+    holed = tmp_path / "holed.kicad_pcb"
+    board.Save(str(holed))
+    board_files.copy_rules(routed, holed)
+    code, report = run(holed, tmp_path / "kept.kicad_pcb", "--keep-outline")
+    assert code == 1
+    assert report["stitching_vias"] == 0
+    assert any("J3" in place["at"] for place in report["not_joined"])
+    assert "a pad outside the outlines" in capsys.readouterr().out
+    assert outside(holed, tmp_path / "kept.kicad_pcb") == 0
+
+
+def test_no_outline_to_keep(routed: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Without a zone of the net there is nothing to keep to: the command stops rather than pour everywhere."""
+    with pytest.raises(SystemExit) as stop:
+        run(routed, tmp_path / "none.kicad_pcb", "--net", "DRIVE", "--keep-outline")
+    assert stop.value.code == 2
+    assert "no zone of DRIVE" in capsys.readouterr().err
+    assert not (tmp_path / "none.kicad_pcb").exists()
+
+
 def test_another_net(routed: Path, tmp_path: Path) -> None:
     """--net pours the net it names; under a zone of another net there is no room for it."""
     with pytest.raises(SystemExit):

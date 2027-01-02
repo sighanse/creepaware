@@ -32,6 +32,14 @@ class Plan:
     missed: list[int]     # the net's pads (index) with no copper of the pour on them
 
 
+@dataclass(frozen=True)
+class Within:
+    """The cells a pour has to stay in, besides the board."""
+
+    copper: Sequence[bytes]    # per layer, 1 where a neck of it lies inside
+    via: bytes                 # 1 where a stitching via lies inside on both sides
+
+
 class Places:
     """Cells on a grid, to ask whether one is too near to another: squares as wide as the longest distance asked."""
 
@@ -260,10 +268,11 @@ def via_spacing(router: Router, net: str) -> float:
     return max(2 * ring, *keeps)
 
 
-def plan(router: Router, net: str, rings: Sequence[Polygon], pitch: float) -> Plan:
+def plan(router: Router, net: str, rings: Sequence[Polygon], pitch: float, within: Within | None = None) -> Plan:
     """Return a pour of net round everything on the router's board, joined by a via about every pitch (mm).
 
-    rings: the board's outline, then its cut-outs. The narrowest neck of the pour is as wide as the net's tracks.
+    rings: the board's outline, then its cut-outs. within: where the pour has to stay, if not everywhere. Its narrowest
+    neck is as wide as the net's tracks.
     """
     grid, nx, rules = router.grid, router.grid.nx, router.rules
     own = [ob for ob in router.board.obstacles if ob.net == net]
@@ -273,6 +282,8 @@ def plan(router: Router, net: str, rings: Sequence[Polygon], pitch: float) -> Pl
     ring = rules.via(net)[0] / 2
     near_pads = (c for ob in own if ob.kind.startswith("pad") for c in grid.cells_within(ob.shape, ring + PAD_GAP))
     via = both(without(via, near_pads), inside)
+    if within is not None:
+        copper, via = [both(c, w) for c, w in zip(copper, within.copper, strict=True)], both(via, within.via)
     neat = both(*(whole(c, nx, (ring - grown(router, net)) / grid.cell) for c in copper))
     laid = [ob for ob in own if ob.kind in LAID]
     old = [grid.nearest(ob.shape.x, ob.shape.y) for ob in laid if ob.kind == "via" and isinstance(ob.shape, Circle)]

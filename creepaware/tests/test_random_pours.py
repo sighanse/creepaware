@@ -3,12 +3,14 @@
 A few boards run with the other tests. For many more, from the folder that holds creepaware/ (about 12 s each):
   python -m creepaware.tests.test_random_pours 0 100      # seeds 0 to 99: a line for each, exit 1 if one is bad
 A pour that can't reach a pad, or can't give it enough thermal spokes, is no fault as long as the command says so: those
-boards are counted apart. The boards and reports stay in out/random-pours/<seed>/.
+boards are counted apart. On every second
+board the pour stays inside ground zones drawn at random. The boards and reports stay in out/random-pours/<seed>/.
 """
 from __future__ import annotations
 
 import contextlib
 import json
+import math
 import random
 import shutil
 import sys
@@ -24,6 +26,7 @@ pcbnew = pytest.importorskip("pcbnew")
 from creepaware._internal import board_files, final_checks, pour_board  # noqa: E402 (after the skip: random_boards needs pcbnew)
 from creepaware._internal import route_signals as rs  # noqa: E402
 from creepaware.tests import random_boards  # noqa: E402
+from creepaware.tests.test_pour_board import outside  # noqa: E402
 
 pytestmark = pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="needs KiCad's DRC")
 
@@ -33,6 +36,38 @@ def options(seed: int) -> list[str]:
     rng = random.Random(-seed - 1)  # noqa: S311 (test boards)
     return rng.choice(([], [], ["--pitch", "3"], ["--cell", "0.1"], ["--cell", "0.127", "--width", "0.3"],
                        ["--cell", "0.33", "--pitch", "10"], ["--width", "1"]))
+
+
+def outlined(seed: int) -> bool:
+    """Return whether this seed's pour stays inside the board's ground zones."""
+    return seed % 2 == 0
+
+
+def draw_zone(board: Path, seed: int) -> None:
+    """Draw one more ground zone on a board: a star of random corners, on one side or both, now and then with a hole."""
+    rng = random.Random(-seed - 2)  # noqa: S311 (test boards)
+    loaded = pcbnew.LoadBoard(str(board))
+    box, zone = loaded.GetBoardEdgesBoundingBox(), pcbnew.ZONE(loaded)
+    middle = (box.GetLeft() + rng.uniform(0.3, 0.7) * box.GetWidth(),
+              box.GetTop() + rng.uniform(0.3, 0.7) * box.GetHeight())
+    corners, size = rng.randint(3, 12), max(box.GetWidth(), box.GetHeight())
+    layers = pcbnew.LSET()
+    for layer in rng.choice(([pcbnew.F_Cu], [pcbnew.B_Cu], [pcbnew.F_Cu, pcbnew.B_Cu], [pcbnew.F_Cu, pcbnew.B_Cu])):
+        layers.AddLayer(layer)
+    zone.SetLayerSet(layers)
+    zone.SetNet(loaded.FindNet("GND"))
+    zone.SetAssignedPriority(50)
+    shape = zone.Outline()
+    shape.NewOutline()
+    rings = [(-1, [rng.uniform(0.25, 0.7) * size for _ in range(corners)])]
+    if rng.random() < 0.4:
+        rings.append((shape.NewHole(), [rng.uniform(0.05, 0.12) * size] * corners))
+    for ring, reach in rings:
+        for k, far in enumerate(reach):
+            turn = 2 * math.pi * k / corners
+            shape.Append(round(middle[0] + far * math.cos(turn)), round(middle[1] + far * math.sin(turn)), 0, ring)
+    loaded.Add(zone)
+    loaded.Save(str(board))
 
 
 def poured(folder: Path, seed: int) -> dict[str, Any] | None:
@@ -46,17 +81,22 @@ def poured(folder: Path, seed: int) -> dict[str, Any] | None:
     with (folder / "log.txt").open("w", encoding="utf-8") as log, contextlib.redirect_stdout(log):
         rs.main([str(folder / "board.kicad_pcb"), "--no-creepage-rules", "--no-drc", "--planes",
                  "--out", str(folder / "routed.kicad_pcb")])
-        pour_board.main([str(folder / "routed.kicad_pcb"), "--no-creepage-rules", "--replace", "--out",
+        if outlined(seed):
+            draw_zone(folder / "routed.kicad_pcb", seed)
+        pour_board.main([str(folder / "routed.kicad_pcb"), "--no-creepage-rules",
+                         "--keep-outline" if outlined(seed) else "--replace", "--out",
                          str(folder / "poured.kicad_pcb"), "--json", str(folder / "report.json"), *options(seed)])
     report: dict[str, Any] = json.loads((folder / "report.json").read_text(encoding="utf-8"))
     return report
 
 
-def faults(folder: Path, report: dict[str, Any]) -> list[str]:
+def faults(folder: Path, seed: int, report: dict[str, Any]) -> list[str]:
     """Return what is wrong with a poured board, whatever the command said of it."""
     out = [f"too close: {gap}" for gap in report["distances"]["too_close"]]
     if report["distances"]["failed"]:
         out.append(f"distances not measured: {report['distances']['failed']}")
+    if outlined(seed) and (far := outside(folder / "routed.kicad_pcb", folder / "poured.kicad_pcb")):
+        out.append(f"{far:.4f} mm2 of copper outside the outlines kept")
     before, after = (final_checks.violations(final_checks.drc(folder / f"{name}.kicad_pcb", folder / f"{name}.json"))
                      for name in ("routed", "poured"))
     fine = {"starved_thermal", "isolated_copper", "via_dangling"}   # the command says so itself, see trouble()
@@ -72,13 +112,13 @@ def trouble(report: dict[str, Any]) -> list[str]:
         f"{n} {kind}" for kind, n in report["drc"]["new_violations"].items()]
 
 
-@pytest.mark.parametrize("seed", [1, 3, 12])
+@pytest.mark.parametrize("seed", [1, 3, 4, 12])
 def test_random_pour(seed: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A pour on a random board comes too near nothing, by KiCad's creepage check too."""
     monkeypatch.setattr(board_files, "OUT_DIR", tmp_path)
     report = poured(tmp_path, seed)
     assert report is not None
-    assert faults(tmp_path, report) == []
+    assert faults(tmp_path, seed, report) == []
     assert report["zones"] > 0
 
 
@@ -93,8 +133,9 @@ def main(start: int, end: int) -> int:
             if (report := poured(folder, seed)) is None:
                 print(f"{seed}: no ground pad")
                 continue
-            wrong, said = faults(folder, report), trouble(report)
+            wrong, said = faults(folder, seed, report), trouble(report)
             done = f"{report['zones']} zones, {report['stitching_vias']} vias, {len(report['spokes_turned'])} turned"
+            done += ", outline kept" if outlined(seed) else ""
         except SystemExit:   # it said why, on stderr
             wrong, said, done = [], ["refused"], "no result"
         except Exception as e:  # noqa: BLE001 (a crash is a finding too: go on with the next board)

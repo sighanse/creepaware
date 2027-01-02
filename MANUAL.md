@@ -33,7 +33,8 @@ python creepaware route my-board.kicad_pcb
 python creepaware pour out/my-board-signals.kicad_pcb
 python creepaware check out/my-board-signals-poured.kicad_pcb --drc
 ```
-If the board has a ground zone already, add `--replace` to `pour`. More: [Routing](#routing), [Pouring ground](#pouring-ground).
+If the board has a ground zone already, add `--keep-outline` to `pour` (ground stays where you drew it) or `--replace` (ground goes
+wherever the rules let it). More: [Routing](#routing), [Pouring ground](#pouring-ground).
 
 **Get a net complete that stays open.** Read the reason `route` gives, then let it try finer grids, or other orders of the nets:
 ```
@@ -217,11 +218,14 @@ with copies of the `.kicad_pro` and `.kicad_dru`.
 - The net's own zones stay as they are. They may be too close themselves, and where a pad lies between such a zone and the pour,
   KiCad counts its thermal spokes for each of the two and may find too few. `--replace` takes them off first, except those that
   belong to a part.
+- `--keep-outline` takes them off too, and keeps the new pour inside their outlines, on each side of the board. Use it when ground
+  belongs on one part of the board only, such as the low-voltage side. A pad outside gets no copper: draw a track to it, or draw the
+  zone larger.
 - The zones of other nets stay, and the pour keeps its distance from their outlines, filled or not.
 - Rule areas keep out what they forbid: pours, vias or both.
 
 **The pour goes wherever the rules let it,** also between two mains nets if there is room for the distances. If you don't want
-ground there, draw a rule area that forbids pours.
+ground there, draw a zone where you do want it and use `--keep-outline`, or draw a rule area that forbids pours.
 
 **Options**
 
@@ -405,7 +409,7 @@ moving or changing a part helps there.
 | `nearest` | `check --distances`: per two net classes and distance required, the nearest place, or `more_than_mm`. Own pads that a part's rule accepts are only under `gaps` |
 | `drc` | `check --drc`: how many `errors` (missing connections among them), `warnings`, `cosmetic` and `excluded` ones; the types under `not_all_counted` and `ignored`; and per error or warning under `faults` its `type`, `severity`, `text`, `x_mm`, `y_mm` |
 | `net_classes`, `pairs` | `rules`: the nets of each class; what is required between two nets, and by which rule |
-| `zones`, `stitching_vias`, `spokes_turned` | `pour`: what was drawn, and per pad (`U1.3`) the new angle of its spokes in degrees. `zones_taken_off`: how many zones `--replace` removed. `few_spokes`: the pads (`pad`, `x_mm`, `y_mm`) with fewer than four whole `spokes` on a `side`, and `why`, a cause for each missing one. `not_joined`: the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
+| `zones`, `stitching_vias`, `spokes_turned` | `pour`: what was drawn, and per pad (`U1.3`) the new angle of its spokes in degrees. `zones_taken_off`: how many zones `--replace` or `--keep-outline` removed. `few_spokes`: the pads (`pad`, `x_mm`, `y_mm`) with fewer than four whole `spokes` on a `side`, and `why`, a cause for each missing one. `not_joined`: the places the filled copper doesn't reach (`at`, `x_mm`, `y_mm`) |
 | `nets` | `route`: per net, complete or not, and `why`: `cause`, `spots` with `room_mm`, `needed_mm`, `missing_mm` and `rules`, `nets_in_way`, `advice`, `text` |
 
 **`failed` holds these words:**

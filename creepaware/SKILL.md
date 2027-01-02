@@ -78,9 +78,8 @@ python FOLDER check RESULTS/poured.kicad_pcb --drc --strict --json RESULTS/check
 - A net stays open: the output says why. Try `--auto` (finer grids) or `--tries` (other orders). If a fixed part is in the way, only
   moving a part helps: tell the user.
 - **`pour` goes wherever the rules let it, also between mains parts,** and doesn't stay inside a ground zone the user has drawn.
-  `--replace` takes that zone off as well. Only a rule area that forbids pours keeps ground out. If the board has a ground zone,
-  or ground between the mains parts isn't wanted, ask the user before you pour. You may add such a rule area to your own copy:
-  say so.
+  `--replace` takes that zone off as well. **If the board has a ground zone, use `--keep-outline`:** the new pour replaces that
+  zone and stays inside its outline. Without one, ask the user where ground may go before you pour.
 - "Zones KiCad leaves empty" can be the user's own ground zone, now covered by the new pour. "Fewer than 4 whole thermal spokes" is
   for information: a pad that is joined too weakly fails the run.
 - Wide power and mains tracks need a width from the user: the router takes the widths of the net classes and

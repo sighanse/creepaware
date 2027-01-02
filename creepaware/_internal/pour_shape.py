@@ -10,8 +10,11 @@ import math
 from collections.abc import Iterable, Sequence
 
 from creepaware._internal.areas import Area, piece_of, polygon, rectangle, side_by_side
-from creepaware._internal.geometry import Capsule, Circle, Polygon, Pt, Shape, nm
-from creepaware._internal.pour_plan import grown, runs
+from creepaware._internal.board_model import LAYERS
+from creepaware._internal.geometry import Capsule, Circle, Polygon, Pt, Shape, mm, nm
+from creepaware._internal.grid import Grid
+from creepaware._internal.kicad import board as kb
+from creepaware._internal.pour_plan import Within, both, grown, on_board, runs
 from creepaware._internal.sigroute import Router
 from creepaware._internal.smooth_edges import Circle as Whole
 from creepaware._internal.smooth_edges import smooth
@@ -50,6 +53,28 @@ def widened(shape: Shape, by: float) -> Area:
             return out.grown(nm(by + ROUND), nm(0.8 * ROUND)) if by > 0 else out
 
 
+def outlines(zones: Iterable[kb.Zone]) -> list[Area]:
+    """Return per layer what the outlines of zones cover, as drawn."""
+    zones = list(zones)
+    return [Area().joined(*(z.outline for z in zones if z.on(kb.LAYERS[layer]))).merged() for layer in LAYERS]
+
+
+def _deep_in(area: Area, by: float, grid: Grid) -> bytes:
+    """Return the cells whose centre lies in area and by (mm) or more from its edge."""
+    out = 0
+    for rings in area.shrunk(nm(by)).parts:
+        piece = on_board(grid, [Polygon(tuple((mm(x), mm(y)) for x, y in ring)) for ring in rings])
+        out |= int.from_bytes(piece, "little")
+    return out.to_bytes(grid.n, "little")
+
+
+def within(areas: Sequence[Area], router: Router, net: str) -> Within:
+    """Return the cells where necks and stitching vias of a pour of net lie wholly inside areas (one per layer)."""
+    half, ring = router.rules.width(net) / 2, router.rules.via(net)[0] / 2
+    return Within([_deep_in(area, half, router.grid) for area in areas],
+                  both(*(_deep_in(area, ring, router.grid) for area in areas)))
+
+
 def _squares(cells: bytes, router: Router, grow: float) -> Area:
     """Return the squares of the cells that are 1, each reaching grow (mm) further."""
     grid, out = router.grid, []
@@ -69,10 +94,11 @@ def smoothed(piece: Area, cell: float, neck: float, whole: Sequence[Whole]) -> A
 
 
 def shape_of(router: Router, net: str, layer: int, cells: bytes, rings: Sequence[Polygon],
-             whole: Sequence[Whole]) -> Area:
+             whole: Sequence[Whole], limit: Area | None = None) -> Area:
     """Return the copper of a pour of net on a layer.
 
     cells: where the plan has copper. rings: the board's outline, then its cut-outs. whole: the net's vias (nm).
+    limit: what the copper has to stay in, if not the whole board.
     """
     cell, neck = router.grid.cell, router.rules.width(net)
     shapes, winding = router.pour_edges(net, layer)
@@ -86,6 +112,8 @@ def shape_of(router: Router, net: str, layer: int, cells: bytes, rings: Sequence
     off = side_by_side([*(widened(shape, keep + SPARE) for shape, keep in shapes),
                         *(_polygon(ring.pts) for ring in rings[1:])]).merged()
     out = out.joined(wide).common(_polygon(rings[0].pts)).less(off)
+    if limit is not None:
+        out = out.common(limit)
     return out.less(_thin(out, 0.45 * neck)).merged()
 
 

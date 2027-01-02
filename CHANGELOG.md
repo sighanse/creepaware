@@ -9,6 +9,8 @@ that is too close.
 ## [Unreleased]
 ### Added
 - `creepaware/SKILL.md` tells an AI assistant how to use the tools, and what it must not do to get a pass.
+- `pour --keep-outline` replaces the net's own zones and stays inside their outlines, so that ground drawn on the low-voltage side
+  doesn't spread between the mains parts.
 
 ### Fixed
 - The manual says where the safety distances are in the JSON report of `route` and `pour`, under `distances`, and names every field of a

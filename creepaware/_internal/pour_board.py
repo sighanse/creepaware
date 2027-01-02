@@ -3,6 +3,7 @@
   python creepaware pour out/my-board-signals.kicad_pcb            # GND, into out/my-board-signals-poured.kicad_pcb
   python creepaware pour BOARD --net /GND --pitch 8                # another net, its vias further apart (mm)
   python creepaware pour BOARD --replace                           # instead of the net's zones on the board
+  python creepaware pour BOARD --keep-outline                      # the same, but no further than those zones went
   python creepaware pour BOARD --json out/pour.json --strict       # for automatic checks (json_report.py)
 
 KiCad fills a zone to the clearance, not to the creepage. So this draws the zones themselves no nearer to other copper
@@ -25,6 +26,7 @@ from typing import Any
 
 from creepaware._internal import board_settings, fitness, gap_check, json_report, notices, progress
 from creepaware._internal import kicad_rules as kr
+from creepaware._internal.areas import Area
 from creepaware._internal.board_files import check_out, copy_rules, default_out, fresh, load_board, need_file, save
 from creepaware._internal.board_model import Board, islands
 from creepaware._internal.board_reader import outline_rings, read_board, reserved
@@ -36,6 +38,7 @@ from creepaware._internal.net_choice import PLANE_TRACK, find, find_planes
 from creepaware._internal.own_pours import pours
 from creepaware._internal.pour_draw import draw
 from creepaware._internal.pour_plan import plan
+from creepaware._internal.pour_shape import outlines, within
 from creepaware._internal.route_options import cell_size, positive
 from creepaware._internal.route_runs import RUN_BYTES, memory
 from creepaware._internal.router_rules import BoardRules
@@ -73,6 +76,8 @@ def options(argv: list[str] | None) -> argparse.Namespace:
                     "out/ too (never the input board)")
     ap.add_argument("--replace", action="store_true", help="take the net's own zones off first (not those of parts); "
                     "without it they stay as they are, and may be too close themselves")
+    ap.add_argument("--keep-outline", action="store_true", help="take them off as --replace does, and keep the new "
+                    "pour inside their outlines, on each side of the board")
     ap.add_argument("--pitch", type=_pitch, default=PITCH, metavar="MM", help="about how far apart the stitching vias "
                     "stand (default: %(default)s)")
     ap.add_argument("--width", type=positive, default=PLANE_TRACK, metavar="MM", help="the narrowest neck of copper "
@@ -86,6 +91,7 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     board_settings.add_degree(ap, own.degree)
     args = ap.parse_args(argv)
     args.plane_nets = own.plane_nets
+    args.replace = args.replace or args.keep_outline
     json_report.begin(args.json, "pour_board", args.pcb)
     if args.cell > args.width / math.sqrt(2):   # else the squares of a neck would reach past it
         ap.error(f"--cell {args.cell:g} is too coarse for a neck of {args.width:g} mm: at most "
@@ -111,6 +117,24 @@ def net_of(args: argparse.Namespace, names: set[str]) -> str:
 def read_rules(args: argparse.Namespace) -> kr.RuleBook:
     """Return the rules beside the board; stop when none asks creepage, unless that is meant."""
     return gap_check.read_rules(args.pcb) if args.no_creepage_rules else gap_check.rules_of(args.pcb)
+
+
+def own_zones(board: Any, net: str, args: argparse.Namespace) -> tuple[int, list[Area] | None]:
+    """Take the net's own zones off board if asked.
+
+    Return how many it had, and with --keep-outline what the pour has to stay in, per layer.
+    """
+    own = [z for z in pours(board) if z.net == net and not z.ref]
+    if args.keep_outline and not own:
+        raise BoardError(f"no zone of {net} on the board whose outline the pour could keep to: draw one in KiCad, or "
+                         "leave --keep-outline out")
+    limits = outlines(own) if args.keep_outline else None
+    if args.replace:
+        kb.delete(board, own)
+        print(f"zones of {net} taken off: {len(own)}" + ("; the pour stays inside their outlines" if limits else ""))
+    elif own:
+        print(f"note: the board's own {len(own)} zone(s) of {net} stay as they are (--replace takes them off)")
+    return len(own), limits
 
 
 def missing(places: list[dict[str, Any]]) -> str:
@@ -217,31 +241,28 @@ def main(argv: list[str] | None = None) -> int:
                          "stitching vias would go through copper there: only two-layer boards can be poured")
     book, rings = read_rules(args), outline_rings(board)
     net = net_of(args, {p.net for p in kb.pads(board)} - {""})
-    own = [z for z in pours(board) if z.net == net and not z.ref]
-    if args.replace:
-        kb.delete(board, own)
-        print(f"zones of {net} taken off: {len(own)}")
-    elif own:
-        print(f"note: the board's own {len(own)} zone(s) of {net} stay as they are (--replace takes them off)")
+    own, limits = own_zones(board, net, args)
     progress.say("planning the pour", stage=True)
     model = read_board(board, args.degree)
     loose = loose_pieces(model)
     model.obstacles += reserved(board)   # where other pours will be: a fill may leave a corner free just now
     router = laid_out(model, BoardRules(book, {net: args.width}), net, args.cell)
-    planned = plan(router, net, rings, args.pitch)
+    planned = plan(router, net, rings, args.pitch, within(limits, router, net) if limits else None)
     if not any(any(cells) for cells in planned.cells):
         raise BoardError(f"no room for a pour of {net} that reaches a pad of it")
-    zones = draw(board, router, net, planned, rings)
+    zones = draw(board, router, net, planned, rings, limits)
     if planned.missed:
         far_off = [f"{model.pads[i].ref}.{model.pads[i].name}" for i in planned.missed]
         print(f"pads the pour itself doesn't touch: {' '.join(far_off)}")
 
     judged = fill_and_judge(board, net, loose, book, args)
     print(f"wrote {args.out}: {zones} zones and {len(planned.vias)} stitching vias of {net}, filled")
+    if limits and judged.apart:
+        print("a pad outside the outlines gets no copper of the pour: draw a track to it, or the zone larger")
     failed = verdict(judged, net, bool(own) and not args.replace, args.strict)
     json_report.write(args.json, "pour_board", args.pcb, failed, {
         "out": args.out.name, "net": net, "zones": zones, "stitching_vias": len(planned.vias),
-        "zones_taken_off": len(own) if args.replace else 0, "spokes_turned": judged.turned,
+        "zones_taken_off": own if args.replace else 0, "spokes_turned": judged.turned,
         "few_spokes": [few.data() for few in judged.few], "not_joined": judged.apart,
         "cell_mm": args.cell, "pollution_degree": args.degree, "warnings": notices.told(),
         "drc": judged.kicad.data(), "distances": judged.far.data()})
