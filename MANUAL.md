@@ -309,8 +309,9 @@ slow is never stopped.
 it. It takes longer and often completes boards where routing one net at a time doesn't. `--auto` always does this.
 
 **Other net orders:** nets are routed shortest first, and one that comes too late may find its way blocked. `--tries` routes
-again in up to 8 other orders (`--tries N` for another number) while pads stay open. It keeps the best and prints the options
-that repeat it (`--order N`). It stops when nothing is open, or when only pads are left that fixed parts block, which no order
+again in up to 8 other orders (`--tries N` for another number) while pads stay open. It keeps the one with the
+fewest open pads, of equals the one with the shortest tracks and fewest vias and bends, and prints the options that repeat it
+(`--order N`). It stops when nothing is open, or when only pads are left that fixed parts block, which no order
 can reach. Each try takes about as long as the first run. It helps most without `--negotiate`; with `--auto` it runs on the best
 grid.
 

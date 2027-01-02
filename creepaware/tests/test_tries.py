@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import signal
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,18 @@ def test_the_first_with_nothing_undone_wins(jobs: int) -> None:
     assert told == [("a", 5), ("b", 2), ("c", 2), ("d", 9)]
     assert pick({"a": 5, "b": 0, "c": 0, "d": 0}) == "b"
     assert told == [("a", 5), ("b", 0)]
+
+
+@pytest.mark.parametrize("jobs", [1, SIDE_BY_SIDE])
+@pytest.mark.parametrize(("left", "cost", "best"), [
+    ({"a": 2, "b": 2, "c": 2}, {"a": 5.0, "b": 3.0, "c": 4.0}, "b"),   # as much undone: the cheapest
+    ({"a": 2, "b": 2, "c": 2}, {"a": 5.0, "b": 3.0, "c": 3.0}, "b"),   # as cheap too: the first
+    ({"a": 2, "b": 1, "c": 2}, {"a": 1.0, "b": 9.0, "c": 0.0}, "b")])  # never at the price of something undone
+def test_the_cost_decides_a_tie_only(jobs: int, left: dict[str, int], cost: dict[str, float], best: str) -> None:
+    """What a try leaves undone counts first, whatever it costs."""
+    got = tries.first_good("abc", replace(job(left), cost=lambda made: cost[made[0]]), jobs, lambda _item, _out: None)
+    assert got
+    assert got[0] == best
 
 
 @pytest.mark.parametrize("jobs", [1, SIDE_BY_SIDE])

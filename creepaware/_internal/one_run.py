@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import operator
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 
 from creepaware._internal import explain
@@ -12,7 +12,7 @@ from creepaware._internal.exact_check import Break, check
 from creepaware._internal.necks import Necked, widen
 from creepaware._internal.net_choice import Wanted
 from creepaware._internal.router_rules import BoardRules
-from creepaware._internal.router_settings import Settings
+from creepaware._internal.router_settings import DEFAULTS, Settings
 from creepaware._internal.sigroute import Router
 from creepaware._internal.tidy import Tidy
 
@@ -102,6 +102,11 @@ class Routed:
         return sum(self.part[n] for n in unfinished(self.part, self.planes))
 
     @property
+    def cost(self) -> float:
+        """Return what its routes cost, to compare it with another run."""
+        return cost(self.routes.values(), self.thin)
+
+    @property
     def hopeless(self) -> int:
         """Return how many of those no other order of the nets can reach."""
         return sum(len(r.pads) for r in self.why if r.fixed)
@@ -110,6 +115,17 @@ class Routed:
 def track_length(route: Route) -> float:
     """Return the length (mm) of a route's tracks."""
     return sum(math.hypot(c.x2 - c.x1, c.y2 - c.y1) for _layer, c in route.tracks)
+
+
+def cost(routes: Iterable[Route], thin: Mapping[str, float]) -> float:
+    """Return about what the router counts for these routes, to compare runs on one grid that join as much.
+
+    That is length (mm), vias and bends, a bend as one more piece of track. Track left thin (--neck) counts twice more.
+    """
+    found = list(routes)
+    pieces, vias = sum(len(r.tracks) for r in found), sum(len(r.vias) for r in found)
+    return round(sum(map(track_length, found)) + DEFAULTS.via_cost * vias + DEFAULTS.turn_cost * pieces
+                 + 2 * sum(thin.values()), 3)
 
 
 def shortfalls(made: Attempt, rules: BoardRules, necks: dict[str, float]) -> list[str]:

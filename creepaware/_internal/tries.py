@@ -47,6 +47,7 @@ class Job(Generic[Item, Made, Result]):
     undone: Callable[[Made], int]           # how much a run left undone, 0: nothing
     finish: Callable[[Made], Result]
     size: Callable[[Item], float]           # about how many bytes a run takes
+    cost: Callable[[Made], float] = lambda _made: 0.0   # decides between runs that left as much undone: less is better
 
 
 @dataclass
@@ -56,6 +57,7 @@ class Outcome:
     undone: int = 0
     seconds: float = 0.0
     refused: str = ""
+    cost: float = 0.0
 
 
 class _Here(Generic[Item, Made, Result]):
@@ -72,7 +74,7 @@ class _Here(Generic[Item, Made, Result]):
             self.made = self.job.run(self.item)
         except ValueError as e:
             return Outcome(refused=str(e))
-        return Outcome(self.job.undone(self.made), time.monotonic() - t0)
+        return Outcome(self.job.undone(self.made), time.monotonic() - t0, cost=self.job.cost(self.made))
 
     def result(self) -> Result:
         """Return what is wanted of the try."""
@@ -198,12 +200,12 @@ def first_good(items: Sequence[Item], job: Job[Item, Made, Result], jobs: int,
                tell: Callable[[Item, Outcome], None]) -> Result | None:
     """Return the result of the first item that leaves nothing undone, else of the one that leaves least.
 
-    On a tie the earlier item counts; None: no item could be tried. tell hears how each try went, in order. At most
-    jobs run at once, fewer when their sizes together would pass MEMORY of what is free.
+    On a tie the lower cost counts, then the earlier item; None: no item could be tried. tell hears how each try went,
+    in order. At most jobs run at once, fewer when their sizes together would pass MEMORY of what is free.
     """
     waiting = collections.deque(items)
     running: collections.deque[tuple[Item, _Try[Item, Made, Result]]] = collections.deque()
-    best: tuple[int, Item, _Try[Item, Made, Result]] | None = None
+    best: tuple[tuple[int, float], Item, _Try[Item, Made, Result]] | None = None
     apart = APART and jobs > 1
     room = MEMORY * free_memory() if apart else 0.0
 
@@ -225,10 +227,10 @@ def first_good(items: Sequence[Item], job: Job[Item, Made, Result], jobs: int,
             if got.refused:
                 break
             running.popleft()
-            if best is None or got.undone < best[0]:
+            if best is None or (got.undone, got.cost) < best[0]:
                 if best:
                     best[2].stop()
-                best = got.undone, item, now
+                best = (got.undone, got.cost), item, now
             else:
                 now.stop()
             if not got.undone:
