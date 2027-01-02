@@ -1,5 +1,6 @@
 """Tests for sigsearch.c / sigsearch.py: the C loops against their Python twins, bad input, linters, sanitizers."""
 
+import concurrent.futures
 import math
 import os
 import random
@@ -384,12 +385,13 @@ def c_faults(source: Path, folder: Path) -> list[str]:
                      str(source)])
     if tidy := shutil.which("clang-tidy"):
         runs.append([tidy, "--quiet", f"--config-file={TIDY}", str(source), "--", "-std=c17"])
-    out = []
-    for cmd in runs:
+
+    def said(cmd: list[str]) -> str:
         done = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=300, check=False)
-        if done.returncode:
-            out.append(f"{cmd[0]}:\n{done.stdout}{done.stderr}")
-    return out
+        return f"{cmd[0]}:\n{done.stdout}{done.stderr}" if done.returncode else ""
+
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        return [text for text in pool.map(said, runs) if text]
 
 
 @needs_c

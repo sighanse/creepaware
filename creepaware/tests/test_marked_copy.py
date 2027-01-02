@@ -1,6 +1,7 @@
 """Tests for marked_copy.py: the marks are where the check says, and the copy is otherwise the same board."""
 from __future__ import annotations
 
+import itertools
 import math
 from pathlib import Path
 from typing import Any
@@ -47,6 +48,36 @@ def test_a_mark_is_at_its_place(board: Path, tmp_path: Path) -> None:
     assert math.dist(line.GetStart(), line.GetEnd()) / 1e6 == pytest.approx(math.hypot(2, 1))
     assert "1" in texts
     assert any("TOO CLOSE: GND / A\N{REPLACEMENT CHARACTER}, bottom, 5.00 mm of 6.4" in t for t in texts)
+
+
+def test_numbers_and_list_go_together_and_can_be_read(board: Path, tmp_path: Path) -> None:
+    """Each number stands just right of its own circle; the list has the same one and lies right of the board."""
+    places = [picture.Problem("First", "one\nmore", 70.0, 60.0, need=6.4), picture.Problem("Second", "two", 70.0, 85.0)]
+    out = tmp_path / "m.kicad_pcb"
+    marked_copy.write(board, board, out, places)
+    made = pcbnew.LoadBoard(str(out))
+    drawn = [d for d in made.GetDrawings() if d.GetLayerName() == marked_copy.LAYER and d.GetClass() == "PCB_TEXT"]
+    boxes = {d.GetText(): d.GetBoundingBox() for d in drawn}
+    for number, title, x, y, r in (("1", "First", 70, 60, 6.4), ("2", "Second", 70, 85, marked_copy.SPOT)):
+        assert any(text.startswith(f"{number}  {title}") for text in boxes)
+        box = boxes[number]
+        assert 0 <= box.GetLeft() / 1e6 - (x + r) < marked_copy.HIGH
+        assert box.GetTop() / 1e6 < y < box.GetBottom() / 1e6
+    edge = made.GetBoardEdgesBoundingBox()
+    rows = sorted((b for text, b in boxes.items() if text not in ("1", "2")), key=lambda b: b.GetTop())
+    assert len(rows) == 4
+    assert all(row.GetLeft() > edge.GetRight() for row in rows)
+    assert all(1.3 < (b.GetTop() - a.GetTop()) / 1e6 / marked_copy.HIGH < 2 for a, b in itertools.pairwise(rows))
+    assert edge.GetTop() - 2e6 < rows[0].GetTop() < edge.GetBottom()
+
+
+def test_places_side_by_side_share_a_number(board: Path, tmp_path: Path) -> None:
+    """Two places a letter's height apart would write their numbers over each other; further apart each has its own."""
+    for dy, said in ((1.0, {"1, 2"}), (4.0, {"1", "2"})):
+        out = tmp_path / f"{dy}.kicad_pcb"
+        places = [picture.Problem("A", "a", 70, 60), picture.Problem("B", "b", 70, 60 + dy)]
+        marked_copy.write(board, board, out, places)
+        assert said == {text for text in marks(out)[1] if text[0].isdigit() and "  " not in text}
 
 
 def test_marks_are_replaced_and_never_on_copper(board: Path, tmp_path: Path) -> None:

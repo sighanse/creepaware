@@ -116,7 +116,12 @@ def net_of(args: argparse.Namespace, names: set[str]) -> str:
 
 def read_rules(args: argparse.Namespace) -> kr.RuleBook:
     """Return the rules beside the board; stop when none asks creepage, unless that is meant."""
-    return gap_check.read_rules(args.pcb) if args.no_creepage_rules else gap_check.rules_of(args.pcb)
+    book = gap_check.read_rules(args.pcb)
+    if not args.no_creepage_rules and not gap_check.asks(book):
+        raise BoardError(f"no creepage rule in {args.pcb.with_suffix('.kicad_dru').name}, so the distances of the "
+                         "pour can't be measured: write one (MANUAL.md), or give --no-creepage-rules if the board "
+                         "needs none")
+    return book
 
 
 def own_zones(board: Any, net: str, args: argparse.Namespace) -> tuple[int, list[Area] | None]:

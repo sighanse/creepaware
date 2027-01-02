@@ -18,7 +18,7 @@ from __future__ import annotations
 import heapq
 import itertools
 import math
-from collections.abc import Iterator, Sequence
+from collections.abc import Container, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -267,13 +267,24 @@ class _Search:
     def _direct(self) -> tuple[float, Point, Point]:
         """Return the shortest free straight line between the two shapes, and its ends at a and b.
 
-        One end is a corner of one of them.
+        One end is a corner of one of them. The lines from a corner are only worked out once nothing that is left can
+        be shorter than the corner's distance from the other shape.
         """
-        lines = [(math.dist(c, p), *c, *p) for c in {e[:2] for e in self.a_edges}
-                 for p in (nearest(e, *c) for e in self.b_edges)]
-        lines += [(math.dist(c, p), *p, *c) for c in {e[:2] for e in self.b_edges}
-                  for p in (nearest(e, *c) for e in self.a_edges)]
-        for far, x1, y1, x2, y2 in sorted(line for line in lines if line[0] < self.most):
+        corners = ((c, shape is self.b, shape) for edges, shape in ((self.a_edges, self.b), (self.b_edges, self.a))
+                   for c in {e[:2] for e in edges})
+        waiting = sorted(((shape.distance(*c) - EASE, *c, at_a) for c, at_a, shape in corners), reverse=True)
+        lines: list[tuple[float, float, float, float, float]] = []   # a heap: length, end at a, end at b
+        while waiting or lines:
+            if waiting and (not lines or waiting[-1][0] <= lines[0][0]):
+                least, x, y, at_a = waiting.pop()
+                if least >= self.most:
+                    waiting.clear()
+                    continue
+                for px, py in (nearest(e, x, y) for e in (self.b_edges if at_a else self.a_edges)):
+                    if (far := math.dist((x, y), (px, py))) < self.most:
+                        heapq.heappush(lines, (far, x, y, px, py) if at_a else (far, px, py, x, y))
+                continue
+            far, x1, y1, x2, y2 = heapq.heappop(lines)
             if self._sees(x1, y1, x2, y2):
                 return far, (x1, y1), (x2, y2)
         return math.inf, (0.0, 0.0), (0.0, 0.0)
@@ -309,15 +320,16 @@ class _Search:
             done[two], came[two] = length, one
             if self.nodes[two].side == 1 or not self.drop:
                 push(length + self.ahead[two], two, goal, False)
-            for i, leg, free in self._legs(two):
-                if i not in done:
-                    push(length + leg, two, i, free)
+            for i, leg, free in self._legs(two, done):
+                push(length + leg, two, i, free)
         return None
 
-    def _legs(self, at: int) -> Iterator[tuple[int, float, bool]]:
-        """Yield where a way can go on from a node: (node, length, True if nothing can be in between)."""
+    def _legs(self, at: int, done: Container[int]) -> Iterator[tuple[int, float, bool]]:
+        """Yield where a way can go on from a node: (node not done, length, True if nothing can be in between)."""
         here = self.nodes[at]
         for i, node in enumerate(self.nodes):
+            if i in done:
+                continue
             if node.side == here.side:   # to a corner, or on the first side to the place where it takes the wall
                 if node.wall < 0 or (here.wall < 0 and here.side == 0):
                     yield i, math.dist((here.x, here.y), (node.x, node.y)), False

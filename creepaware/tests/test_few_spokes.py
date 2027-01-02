@@ -51,6 +51,42 @@ def track(board: Any, x0: float, y0: float, x1: float, y1: float) -> None:
     board.Add(line)
 
 
+def rule_area(board: Any, layer: int, corners: tuple[float, float, float, float], *, pours: bool) -> None:
+    """Add a rule area, left, top, right, bottom (mm), that forbids pours, or else tracks."""
+    area = pcbnew.ZONE(board)
+    area.SetIsRuleArea(True)
+    area.SetDoNotAllowZoneFills(pours)
+    area.SetDoNotAllowTracks(not pours)
+    area.SetLayer(layer)
+    left, top, right, bottom = corners
+    ring = pcbnew.SHAPE_POLY_SET()
+    ring.NewOutline()
+    for x, y in ((left, top), (right, top), (right, bottom), (left, bottom)):
+        ring.Append(V(x, y))
+    area.Outline().BooleanAdd(ring)
+    board.Add(area)
+
+
+def drawing(board: Any, layer: int, x: float) -> None:
+    """Add an upright line, 0.3 mm wide, without a net."""
+    line = pcbnew.PCB_SHAPE(board)
+    line.SetShape(pcbnew.SHAPE_T_SEGMENT)
+    line.SetStart(V(x, -4))
+    line.SetEnd(V(x, 4))
+    line.SetWidth(pcbnew.FromMM(0.3))
+    line.SetLayer(layer)
+    board.Add(line)
+
+
+def filled_on_the_left(board: Any) -> None:
+    """Give the zone copper on the left of the pad alone: the other three spokes have nothing to meet."""
+    copper = pcbnew.SHAPE_POLY_SET()
+    copper.NewOutline()
+    for x, y in ((-5, -5), (-2, -5), (-2, 5), (-5, 5)):
+        copper.Append(V(x, y))
+    next(zone for zone in board.Zones() if not zone.GetIsRuleArea()).SetFilledPolysList(pcbnew.F_Cu, copper)
+
+
 def explained(board: Any, folder: Path, rules: str = "") -> list[tuple[int, tuple[str, ...]]]:
     """Return the spokes and causes of each pad that lacks some, after KiCad has filled the board."""
     pcb = folder / "few.kicad_pcb"
@@ -79,17 +115,28 @@ def test_the_boards_edge(tmp_path: Path) -> None:
 def test_an_area_without_pours(tmp_path: Path) -> None:
     """A rule area over one spoke's end is named."""
     board = board_with()
-    area = pcbnew.ZONE(board)
-    area.SetIsRuleArea(True)
-    area.SetDoNotAllowZoneFills(True)
-    area.SetLayer(pcbnew.F_Cu)
-    ring = pcbnew.SHAPE_POLY_SET()
-    ring.NewOutline()
-    for x, y in ((-4, 1.6), (4, 1.6), (4, 4), (-4, 4)):
-        ring.Append(V(x, y))
-    area.Outline().BooleanAdd(ring)
-    board.Add(area)
+    rule_area(board, pcbnew.F_Cu, (-4, 1.6, 4, 4), pours=True)
     assert explained(board, tmp_path) == [(3, (NO_POUR,))]
+
+
+def test_a_drawing_on_the_copper(tmp_path: Path) -> None:
+    """A line drawn on the copper layer keeps the pour away as a track does."""
+    board = board_with()
+    drawing(board, pcbnew.F_Cu, 2.2)
+    assert explained(board, tmp_path) == [(3, ("a text or drawing on the copper",))]
+
+
+def test_what_keeps_no_pour_away_is_not_named() -> None:
+    """All round the pad: a track, a drawing and an area on the other side, and an area that forbids only tracks."""
+    board = board_with()
+    track(board, 2.2, -4, 2.2, 4)
+    next(iter(board.GetTracks())).SetLayer(pcbnew.B_Cu)
+    drawing(board, pcbnew.B_Cu, 2.2)
+    rule_area(board, pcbnew.B_Cu, (-4, -4, 4, 4), pours=True)
+    rule_area(board, pcbnew.F_Cu, (-4, -4, 4, 4), pours=False)
+    filled_on_the_left(board)
+    (few,) = few_spokes(board, "GND", book(), 0.7)
+    assert few.why == (ENDS, ENDS, NOT_DRAWN, ENDS)
 
 
 def test_where_the_pour_itself_ends(tmp_path: Path) -> None:
@@ -115,7 +162,7 @@ def test_the_next_pad_of_the_same_net(tmp_path: Path) -> None:
     assert "pad C2.1 of the same net" in explained(board, tmp_path)[0][1]
 
 
-def test_what_the_rules_ask_decides_which_is_nearest(tmp_path: Path) -> None:
+def test_what_the_rules_ask_decides_which_is_nearest() -> None:
     """Of two tracks the one with the larger distance to keep is the cause, though the other lies nearer."""
     board = board_with()
     track(board, 2.9, -4, 2.9, 4)
@@ -127,17 +174,10 @@ def test_what_the_rules_ask_decides_which_is_nearest(tmp_path: Path) -> None:
     line.SetWidth(pcbnew.FromMM(0.3))
     line.SetNet(far)
     board.Add(line)
-    pcb = tmp_path / "two.kicad_pcb"
-    pcbnew.SaveBoard(str(pcb), board)
-    zone = next(iter(board.Zones()))
-    copper = pcbnew.SHAPE_POLY_SET()
-    copper.NewOutline()
-    for x, y in ((-5, -5), (-2, -5), (-2, 5), (-5, 5)):
-        copper.Append(V(x, y))
-    zone.SetFilledPolysList(pcbnew.F_Cu, copper)   # as a pour drawn for the rule leaves it
+    filled_on_the_left(board)   # as a pour drawn for the rule leaves it
     rule = """(version 1) (rule "live" (condition "A.NetName == 'LIVE'") (constraint clearance (min 3mm)))"""
-    assert "a track of LIVE" in few_spokes(board, "GND", book(rule), 0.7)[0].why
-    assert "a track of SIG" in few_spokes(board, "GND", book(), 0.9)[0].why
+    assert few_spokes(board, "GND", book(rule), 0.9)[0].why[0] == "a track of LIVE"   # both are in reach
+    assert few_spokes(board, "GND", book(), 0.9)[0].why[0] == "a track of SIG"
 
 
 def test_copper_without_a_spoke(tmp_path: Path) -> None:

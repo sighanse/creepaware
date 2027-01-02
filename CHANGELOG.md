@@ -12,6 +12,11 @@ that is too close.
 - `pour --keep-outline` replaces the net's own zones and stays inside their outlines, so that ground drawn on the low-voltage side
   doesn't spread between the mains parts.
 
+### Changed
+- `check` and `route` work out distances round slots and edges faster, most of all on boards with many of them; the results are the
+  same.
+- `pour` names `--no-creepage-rules` when it stops because a board has no creepage rule, as `route` does.
+
 ### Fixed
 - The manual says where the safety distances are in the JSON report of `route` and `pour`, under `distances`, and names every field of a
   gap.

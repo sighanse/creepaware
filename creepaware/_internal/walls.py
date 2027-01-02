@@ -205,14 +205,18 @@ class Walls:
         found: dict[int, float] = {}
         keys = sorted(starts)
         places = [ring.middles[k][0] for k in keys]
+        entries = [(starts[k], *ring.middles[k]) for k in keys]
+        thick, hypot = self.thick, math.hypot   # as locals: the loop below is asked of millions of pairs
         for i in ends:
-            here = ring.middles[i][0]
+            here, half = ring.middles[i]
             k = keys[min(bisect_left(keys, i), len(keys) - 1)]   # a near one: few of the others can be better
-            best = min(reach, starts[k] + math.hypot(self.thick, self._between(ring, k, i)))
-            wide = math.sqrt(max((best - least) ** 2 - self.thick ** 2, 0.0)) + 2 * STEP   # farther off is no better
-            best = min((starts[k] + math.hypot(self.thick, self._between(ring, k, i))
-                        for at in (here - ring.long, here, here + ring.long)   # the wall is closed
-                        for k in keys[bisect_left(places, at - wide):bisect_left(places, at + wide)]), default=best)
+            best = min(reach, starts[k] + hypot(thick, self._between(ring, k, i)))
+            wide = math.sqrt(max((best - least) ** 2 - thick ** 2, 0.0)) + 2 * STEP   # farther off is no better
+            for at in (here - ring.long, here, here + ring.long):   # the wall is closed
+                low, high = bisect_left(places, at - wide), bisect_left(places, at + wide)
+                best = min([best, *(start + hypot(thick, apart if apart > 0 else 0.0)   # _between(), written out
+                                   for start, place, other in entries[low:high]
+                                   for apart in (abs(at - place) - half - other,))])
             if best < reach:
                 found[i] = best
         return self._by_face(ring, found)
