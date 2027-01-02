@@ -5,6 +5,7 @@ import itertools
 import json
 import math
 import random
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -141,6 +142,28 @@ def test_an_outline_with_a_hole_on_one_side(routed: Path, tmp_path: Path, capsys
     assert any("J3" in place["at"] for place in report["not_joined"])
     assert "a pad outside the outlines" in capsys.readouterr().out
     assert outside(holed, tmp_path / "kept.kicad_pcb") == 0
+
+
+def test_a_curved_outline(routed: Path, tmp_path: Path) -> None:
+    """A side drawn as a curve is kept like a straight one, and no two zones of the pour overlap."""
+    def curved(polygon: re.Match[str]) -> str:
+        """Return the outline of a zone with its left side as a curve."""
+        points = [(float(x), float(y)) for x, y in re.findall(r"\(xy (\S+) ([^\s)]+)\)", polygon[0])]
+        left, top = map(min, zip(*points, strict=True))
+        right, bottom = map(max, zip(*points, strict=True))
+        return (f"(polygon (pts (xy {right} {top}) (xy {right} {bottom}) (xy {left + 12} {bottom}) (arc "
+                f"(start {left + 12} {bottom}) (mid {left + 4} {(top + bottom) / 2}) (end {left + 12} {top}))))")
+
+    drawn = tmp_path / "curved.kicad_pcb"
+    whole = re.compile(r"\(polygon\s*\(pts.*?\)\s*\)\s*\)", re.DOTALL)
+    text, count = whole.subn(curved, routed.read_text(encoding="utf-8"))
+    drawn.write_text(text, encoding="utf-8")
+    board_files.copy_rules(routed, drawn)
+    assert count == sum(zone.Outline().ArcCount() for zone in pcbnew.LoadBoard(str(drawn)).Zones()) == 2
+    code, report = run(drawn, tmp_path / "kept.kicad_pcb", "--keep-outline")
+    assert code == 0
+    assert report["not_joined"] == []
+    assert outside(drawn, tmp_path / "kept.kicad_pcb") == 0
 
 
 def test_no_outline_to_keep(routed: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
