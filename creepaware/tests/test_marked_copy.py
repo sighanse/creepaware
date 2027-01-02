@@ -176,7 +176,7 @@ def test_the_router_marks_the_pads_it_leaves_open(board: Path, tmp_path: Path) -
     assert marks(out) == ([], [])
 
 
-@pytest.mark.parametrize("command", [route, pour])
+@pytest.mark.parametrize("command", [route, pour], ids=["route", "pour"])
 @pytest.mark.parametrize("name", ["b", "r", "other"])
 def test_route_and_pour_replace_nothing_else(board: Path, tmp_path: Path, command: Callable[[list[str]], int],
                                              name: str) -> None:

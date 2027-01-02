@@ -29,4 +29,6 @@ module = ["pcbnew", "pyclipper"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
+# Two cases of one test may not have the same name: a failure must say which one it was.
+strict_parametrization_ids = true
 testpaths = ["creepaware/tests"]
