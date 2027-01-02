@@ -1,6 +1,8 @@
 """The command `pour` on the demo board: distances, vias, spokes, options and what it refuses."""
 from __future__ import annotations
 
+import contextlib
+import io
 import itertools
 import json
 import math
@@ -22,11 +24,15 @@ from creepaware._internal import (  # noqa: E402 (after the skip)
     gap_check,
     pour_board,
 )
-from creepaware._internal.geometry import Capsule, Circle, Polygon, distance  # noqa: E402
+from creepaware._internal.areas import polygon  # noqa: E402
+from creepaware._internal.geometry import Capsule, Circle, Outline, Polygon, distance, nm  # noqa: E402
 from creepaware._internal.kicad.convert import given  # noqa: E402
 from creepaware._internal.pour_board import main  # noqa: E402
-from creepaware._internal.pour_shape import ROUND, widened  # noqa: E402
+from creepaware._internal.pour_shape import ROUND, widened, within  # noqa: E402
 from creepaware._internal.route_signals import main as route  # noqa: E402
+from creepaware._internal.router_settings import Settings  # noqa: E402
+from creepaware._internal.sigroute import Router  # noqa: E402
+from creepaware.tests import test_sigroute as flat  # noqa: E402
 
 pytestmark = pytest.mark.skipif(shutil.which("kicad-cli") is None, reason="needs kicad-cli to fill the pour")
 
@@ -40,6 +46,17 @@ def routed(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return folder / "routed.kicad_pcb"
 
 
+@pytest.fixture(scope="module")
+def poured(routed: Path) -> tuple[Path, dict[str, Any], str]:
+    """Return the board poured with --replace, the report and what the command said, for tests that only read them."""
+    out, before = routed.with_name("poured.kicad_pcb"), routed.read_bytes()
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        code, report = run(routed, out, "--replace")
+    assert code == 0
+    assert routed.read_bytes() == before
+    return out, report, said.getvalue()
+
+
 def run(board: Path, out: Path, *more: str) -> tuple[int, dict[str, Any]]:
     """Pour on board into out; return the exit code and the report."""
     report = out.with_suffix(".json")
@@ -47,21 +64,18 @@ def run(board: Path, out: Path, *more: str) -> tuple[int, dict[str, Any]]:
     return code, json.loads(report.read_text(encoding="utf-8"))
 
 
-def test_the_pour_keeps_what_kicads_own_fill_does_not(routed: Path, tmp_path: Path,
-                                                      capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_pour_keeps_what_kicads_own_fill_does_not(routed: Path, poured: tuple[Path, dict[str, Any], str],
+                                                      tmp_path: Path) -> None:
     """With --replace nothing is too close, by the check and by KiCad; without it the old zone still is."""
-    before = routed.read_bytes()
-    code, report = run(routed, tmp_path / "poured.kicad_pcb", "--replace")
-    assert code == 0
+    out, report, said = poured
     assert report["ok"]
     assert report["zones_taken_off"] == 2
     assert report["stitching_vias"] > 50
     few = [f"{f['pad']} {f['side']}: {f['spokes']} of 4" for f in report["few_spokes"]]
-    assert f"fewer than 4 whole thermal spokes: {len(few)}\n" in (said := capsys.readouterr().out)
+    assert f"fewer than 4 whole thermal spokes: {len(few)}\n" in said
     assert all(line in said for line in few)
-    assert routed.read_bytes() == before
-    assert check_board.main([str(tmp_path / "poured.kicad_pcb")]) == 0
-    found = final_checks.violations(final_checks.drc(tmp_path / "poured.kicad_pcb", tmp_path / "drc.json"))
+    assert check_board.main([str(out)]) == 0
+    found = final_checks.violations(final_checks.drc(out, tmp_path / "drc.json"))
     assert "creepage" not in {kind for kind, _at in found}
 
     code, report = run(routed, tmp_path / "both.kicad_pcb")
@@ -69,19 +83,18 @@ def test_the_pour_keeps_what_kicads_own_fill_does_not(routed: Path, tmp_path: Pa
     assert report["failed"] == ["safety_distances"]
 
 
-def test_vias_that_are_there_count(routed: Path, tmp_path: Path) -> None:
+def test_vias_that_are_there_count(poured: tuple[Path, dict[str, Any], str], tmp_path: Path) -> None:
     """Pouring again on a poured board adds next to no vias."""
-    _code, first = run(routed, tmp_path / "one.kicad_pcb", "--replace")
-    code, second = run(tmp_path / "one.kicad_pcb", tmp_path / "two.kicad_pcb", "--replace")
+    one, first, _said = poured
+    code, second = run(one, tmp_path / "two.kicad_pcb", "--replace")
     assert code == 0
     assert second["stitching_vias"] < first["stitching_vias"] / 10
 
 
-def test_pitch_sets_the_vias(routed: Path, tmp_path: Path) -> None:
-    """Twice the distance gives far fewer vias."""
-    counts = [run(routed, tmp_path / f"{p}.kicad_pcb", "--replace", "--pitch", p)[1]["stitching_vias"]
-              for p in ("5", "10")]
-    assert counts[1] < counts[0] / 2
+def test_pitch_sets_the_vias(routed: Path, poured: tuple[Path, dict[str, Any], str], tmp_path: Path) -> None:
+    """Twice the usual distance gives far fewer vias."""
+    _code, wide = run(routed, tmp_path / "wide.kicad_pcb", "--replace", "--pitch", str(2 * pour_board.PITCH))
+    assert wide["stitching_vias"] < poured[1]["stitching_vias"] / 2
 
 
 def outside(before: Path, after: Path) -> float:
@@ -108,15 +121,14 @@ def outside(before: Path, after: Path) -> float:
     return out
 
 
-def test_the_outline_is_kept(routed: Path, tmp_path: Path) -> None:
+def test_the_outline_is_kept(routed: Path, poured: tuple[Path, dict[str, Any], str], tmp_path: Path) -> None:
     """With --keep-outline no copper leaves the zones that were drawn; with --replace some does."""
     code, report = run(routed, tmp_path / "kept.kicad_pcb", "--keep-outline")
     assert code == 0
     assert (report["zones_taken_off"], report["zones"]) == (2, 2)
     assert report["stitching_vias"] > 50
     assert outside(routed, tmp_path / "kept.kicad_pcb") == 0
-    run(routed, tmp_path / "wide.kicad_pcb", "--replace")
-    assert outside(routed, tmp_path / "wide.kicad_pcb") > 100
+    assert outside(routed, poured[0]) > 100
 
 
 def test_an_outline_with_a_hole_on_one_side(routed: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -142,6 +154,21 @@ def test_an_outline_with_a_hole_on_one_side(routed: Path, tmp_path: Path, capsys
     assert any("J3" in place["at"] for place in report["not_joined"])
     assert "a pad outside the outlines" in capsys.readouterr().out
     assert outside(holed, tmp_path / "kept.kicad_pcb") == 0
+
+
+def test_the_cells_inside_an_outline() -> None:
+    """Half a neck of copper, or the whole ring of a via, fits between a cell's middle and the outline; no less."""
+    router = Router(flat.board([flat.pad("GND", 4, 4)]), flat.FlatRules(), Settings(cell=0.2))
+    edge = flat.square(9.03, 8.07, 5)
+    drawn = polygon((nm(x), nm(y)) for x, y in edge.pts)
+    cells = within([drawn, drawn], router, "GND")
+    for c in range(router.grid.n):
+        x, y = router.grid.centre(c)
+        deep = min(x - 4.03, 14.03 - x, y - 3.07, 13.07 - y)
+        for inside, most in ((cells.copper[0], router.rules.width("GND") / 2),
+                             (cells.copper[1], router.rules.width("GND") / 2),
+                             (cells.via, router.rules.via("GND")[0] / 2)):
+            assert inside[c] == (deep >= most) or abs(deep - most) < 0.001
 
 
 def test_a_curved_outline(routed: Path, tmp_path: Path) -> None:
@@ -173,6 +200,23 @@ def test_no_outline_to_keep(routed: Path, tmp_path: Path, capsys: pytest.Capture
     assert stop.value.code == 2
     assert "no zone of DRIVE" in capsys.readouterr().err
     assert not (tmp_path / "none.kicad_pcb").exists()
+
+
+def test_a_board_without_creepage_rules(routed: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Its verdict would say nothing of the distances: the command stops before it pours, and says how to go on."""
+    bare = tmp_path / "bare.kicad_pcb"
+    shutil.copyfile(routed, bare)
+    shutil.copyfile(routed.with_suffix(".kicad_pro"), bare.with_suffix(".kicad_pro"))   # the net classes, no rules
+    with pytest.raises(SystemExit) as stop:
+        run(bare, tmp_path / "none.kicad_pcb", "--replace")
+    assert stop.value.code == 2
+    assert "--no-creepage-rules" in capsys.readouterr().err
+    assert not (tmp_path / "none.kicad_pcb").exists()
+
+
+def test_what_is_said_of_the_distances(poured: tuple[Path, dict[str, Any], str]) -> None:
+    """The result of the distance check stands on the screen, not only in the report."""
+    assert "safety distances, pours filled: 0 place(s) too close" in poured[2]
 
 
 def test_another_net(routed: Path, tmp_path: Path) -> None:
@@ -300,16 +344,22 @@ def star(corners: int, turned: bool = False) -> Polygon:
 def test_widened_covers_the_distance_and_hardly_more(shape: Circle | Capsule | Polygon, by: float) -> None:
     """Every point nearer than the distance lies in the wider shape, none much farther off does."""
     rng, wide = random.Random(1), given(widened(shape, by))  # noqa: S311 (test points)
+    many = Outline(shape, by + 1) if isinstance(shape, Polygon) and len(shape.pts) > 100 else None
+
+    def off(x: float, y: float) -> float:
+        """Return how far a point is from the shape; of one with many sides only what is less than by + 1 counts."""
+        return many.distance(x, y) if many else distance(shape, x, y)
+
     for _ in range(4000):
         x, y = rng.uniform(-4, 7), rng.uniform(-4, 7)
-        away, inside = distance(shape, x, y), wide.Contains(pcbnew.VECTOR2I_MM(x, y))
+        away, inside = off(x, y), wide.Contains(pcbnew.VECTOR2I_MM(x, y))
         assert inside if away < by - 1e-5 else not inside or away <= by + 2 * ROUND + 0.001
     for k in range(wide.OutlineCount()):   # a side that cut a little off would slip between the points
         chain = wide.Outline(k)
         ends = [(chain.CPoint(n).x / 1e6, chain.CPoint(n).y / 1e6) for n in range(chain.PointCount())]
         for (x0, y0), (x1, y1) in itertools.pairwise([*ends, ends[0]]):
             for t in (0.0, 0.25, 0.5, 0.75):
-                assert distance(shape, x0 + t * (x1 - x0), y0 + t * (y1 - y0)) >= by - 1e-5
+                assert off(x0 + t * (x1 - x0), y0 + t * (y1 - y0)) >= by - 1e-5
 
 
 def test_a_round_edge_of_many_sides_is_widened_at_once() -> None:

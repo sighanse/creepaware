@@ -8,7 +8,18 @@ import pytest
 
 from creepaware._internal.board_model import Obstacle
 from creepaware._internal.geometry import Capsule, Circle, Polygon, distance
-from creepaware._internal.pour_plan import PAD_GAP, anchored, grown, label, plan, stitches, tie, via_spacing, whole
+from creepaware._internal.pour_plan import (
+    PAD_GAP,
+    Places,
+    anchored,
+    grown,
+    label,
+    plan,
+    stitches,
+    tie,
+    via_spacing,
+    whole,
+)
 from creepaware._internal.router_settings import Settings
 from creepaware._internal.sigroute import Router
 from creepaware.tests.test_sigroute import BOTH, TOP, FlatRules, board, pad, square
@@ -92,11 +103,54 @@ def test_anchored_drops_copper_that_reaches_no_pad() -> None:
     assert kept == [bytes([1, 1, 0, 0, 0, 0, 0]), bytes(7)]
 
 
-def poured(extra: list[Obstacle], rings: list[Polygon] | None = None) -> tuple[Router, list[tuple[float, float]],
-                                                                                  list[tuple[float, float]]]:
+@pytest.mark.parametrize("apart", [1.0, 2.5, 4.0])
+def test_near_finds_what_measuring_every_cell_finds(apart: float) -> None:
+    """Whichever of its squares a cell lies in, one nearer than apart is found, and one at apart isn't near."""
+    for seed in range(30):
+        taken = [c for c, on in enumerate(random_cells(seed, 0.04)) if on]
+        places = Places(NX, 4.0)
+        for c in taken:
+            places.add(c)
+        for c in range(NX * 11):
+            assert places.near(c, apart) == any(math.dist(divmod(c, NX), divmod(o, NX)) < apart for o in taken)
+
+
+def test_vias_keep_the_least_distance_everywhere() -> None:
+    """On broken copper, where vias for single pieces are added, no two stand closer, old ones included."""
+    for seed in range(40):
+        top, bottom, neat = (random_cells(3 * seed + k, 0.7) for k in range(3))
+        old = [20, 100]
+        found = tie([top, bottom], bytes([1]) * len(top), neat, NX, (3.0, 2.2), old)
+        assert all(top[c] and bottom[c] for c in found)
+        every = [divmod(c, NX) for c in old + found]
+        assert min(math.dist(a, b) for k, a in enumerate(every[2:], 2) for b in every[:k]) >= 2.2
+
+
+def test_a_pad_through_the_board_joins_both_sides() -> None:
+    """A pad holds its piece on top and the one below; that one's via holds another on top. The rest goes."""
+    top, bottom = bytes([1, 1, 0, 0, 1, 1, 0]), bytes([1, 0, 1, 1, 1, 0, 1])
+    kept, vias = anchored([top, bottom], 7, 1, [4], [([0], [3])])
+    assert kept == [top, bytes([0, 0, 1, 1, 1, 0, 0])]
+    assert vias == [4]
+
+
+def test_a_via_goes_with_its_copper() -> None:
+    """Two pieces over each other that reach no pad go, and the via between them too."""
+    both_sides = bytes([1, 1, 0, 1, 1])
+    assert anchored([both_sides] * 2, 5, 1, [1, 4], [([0], [])]) == ([bytes([1, 1, 0, 0, 0])] * 2, [1])
+
+
+def test_a_tiny_piece_below_goes_too() -> None:
+    """The size of a piece at the bottom is its own, not that of one on top."""
+    kept, _vias = anchored([bytes([1] * 5), bytes([1, 1, 1, 0, 1])], 5, 2, [], [([], [4]), ([], [0])])
+    assert kept == [bytes(5), bytes([1, 1, 1, 0, 0])]
+
+
+def poured(extra: list[Obstacle], rings: list[Polygon] | None = None,
+           pitch: float = 4.0) -> tuple[Router, list[tuple[float, float]], list[tuple[float, float]]]:
     """Return a router for a board with a ground pad, and where its pour has copper on top and vias."""
     router = Router(board([pad("GND", 4, 4, BOTH, tht=True)], extra), FlatRules(), Settings(cell=0.2))
-    planned = plan(router, "GND", rings or [OUTLINE], 4.0)
+    planned = plan(router, "GND", rings or [OUTLINE], pitch)
     assert planned.missed == []
     centre = router.grid.centre
     return router, [centre(c) for c, on in enumerate(planned.cells[0]) if on], [centre(c) for c in planned.vias]
@@ -140,3 +194,26 @@ def test_grown_squares_stay_inside_the_neck() -> None:
     """A cell's square made wider doesn't reach past a round track end over its middle."""
     router = Router(board([pad("GND", 4, 4)]), FlatRules(), Settings(cell=0.2))
     assert math.hypot(*[router.grid.cell / 2 + grown(router, "GND")] * 2) <= 0.15 + 1e-9
+
+
+def test_vias_already_there_count() -> None:
+    """New vias keep their distance from one of the net that was there before."""
+    there = Circle(13.0, 13.0, 0.4)
+    _router, _copper, vias = poured([Obstacle("GND", BOTH, there, "via")])
+    assert min(math.dist((13.0, 13.0), at) for at in vias) >= 2.0 - 0.2   # half the pitch, less a cell
+
+
+@pytest.mark.parametrize(("net", "stays"), [("GND", True), ("A", False)])
+def test_copper_behind_a_wall_needs_something_of_its_net(net: str, *, stays: bool) -> None:
+    """A wall of another net parts the board: behind it copper stays only if a track of the pour's net is there."""
+    wall = Obstacle("B", BOTH, Capsule(12, -5, 12, 25, 0.5), "track")
+    _router, copper, _vias = poured([wall, Obstacle(net, TOP, Capsule(15, 8, 15, 12, 0.15), "track")])
+    assert any(x > 13 for x, _y in copper) == stays
+    assert any(x < 11 for x, _y in copper)
+
+
+def test_vias_close_together_keep_off_their_own_pad() -> None:
+    """With vias nearly ring to ring, some would stand at the pad's edge: they leave room for its thermal spokes."""
+    router, _copper, vias = poured([], pitch=1.0)
+    near = min(distance(square(4, 4), *p) for p in vias)
+    assert 0.4 + PAD_GAP - 1e-9 <= near < 0.4 + PAD_GAP + router.grid.cell

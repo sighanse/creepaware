@@ -200,12 +200,18 @@ class Reference:
 
     def on_board(self, p: Point) -> bool:
         """Return True if a way may pass p."""
-        return (0 <= p[0] <= self.board.width and 0 <= p[1] <= self.board.height
-                and not any(c.stops(p) for c in self.stops))
+        return self._in_frame(p) and not any(c.stops(p) for c in self.stops)
+
+    def _in_frame(self, p: Point) -> bool:
+        """Return True if p is in the box round the board."""
+        return 0 <= p[0] <= self.board.width and 0 <= p[1] <= self.board.height
 
     def sees(self, a: Point, b: Point) -> bool:
         """Return True if the straight line between two places is free."""
-        return all(map(self.on_board, between(a, b, LOOK)))
+        middle, half = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), math.dist(a, b) / 2
+        near = [c for c in self.stops if c.off(middle) <= half]   # the line can't come into any other
+        return self._in_frame(a) and self._in_frame(b) and not any(
+            c.stops(p) for p in between(a, b, LOOK) for c in near)
 
     def _outer(self) -> tuple[float, list[tuple[Point, float]]]:
         return self._along(self.board.edge)
