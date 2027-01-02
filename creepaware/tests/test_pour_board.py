@@ -22,6 +22,8 @@ from creepaware._internal import (  # noqa: E402 (after the skip)
     demo_board,
     final_checks,
     gap_check,
+    marked_copy,
+    picture,
     pour_board,
 )
 from creepaware._internal.areas import polygon  # noqa: E402
@@ -64,9 +66,9 @@ def run(board: Path, out: Path, *more: str) -> tuple[int, dict[str, Any]]:
     return code, json.loads(report.read_text(encoding="utf-8"))
 
 
-def test_the_pour_keeps_what_kicads_own_fill_does_not(routed: Path, poured: tuple[Path, dict[str, Any], str],
+def test_the_pour_keeps_what_kicads_own_fill_does_not(poured: tuple[Path, dict[str, Any], str],
                                                       tmp_path: Path) -> None:
-    """With --replace nothing is too close, by the check and by KiCad; without it the old zone still is."""
+    """With --replace nothing is too close, by the check and by KiCad; without it the old zone still is (next test)."""
     out, report, said = poured
     assert report["ok"]
     assert report["zones_taken_off"] == 2
@@ -78,9 +80,28 @@ def test_the_pour_keeps_what_kicads_own_fill_does_not(routed: Path, poured: tupl
     found = final_checks.violations(final_checks.drc(out, tmp_path / "drc.json"))
     assert "creepage" not in {kind for kind, _at in found}
 
-    code, report = run(routed, tmp_path / "both.kicad_pcb")
+
+
+def test_problems_are_marked_in_a_copy(routed: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Beside the old zone the pour fails: --mark shows each place of the report, on a copy that measures the same."""
+    out, marked = tmp_path / "both.kicad_pcb", tmp_path / "marked.kicad_pcb"
+    code, report = run(routed, out, "--mark", str(marked))
     assert code == 1
     assert report["failed"] == ["safety_distances"]
+    drawn = [d for d in pcbnew.LoadBoard(str(marked)).GetDrawings() if d.GetLayerName() == marked_copy.LAYER]
+    at = {(round(d.GetCenter().x / 1e6, 2), round(d.GetCenter().y / 1e6, 2)) for d in drawn
+          if d.GetClass() == "PCB_SHAPE" and d.GetShape() == pcbnew.SHAPE_T_CIRCLE}
+    close = report["distances"]["too_close"]
+    assert close
+    assert all(any(math.dist((g["x_mm"], g["y_mm"]), p) <= picture.SAME + 0.01 for p in at) for g in close)
+    assert any("pour of routed.kicad_pcb" in d.GetText() and "FAILED: safety_distances" in d.GetText()
+               for d in drawn if d.GetClass() == "PCB_TEXT")
+    capsys.readouterr()
+    told = []
+    for board in (out, marked):
+        assert check_board.main([str(board)]) == 1
+        told.append([x for x in capsys.readouterr().out.splitlines() if x.startswith("TOO CLOSE")])
+    assert told[0] == told[1] != []
 
 
 def test_vias_that_are_there_count(poured: tuple[Path, dict[str, Any], str], tmp_path: Path) -> None:

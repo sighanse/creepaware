@@ -11,8 +11,12 @@ that is too close.
 - `creepaware/SKILL.md` tells an AI assistant how to use the tools, and what it must not do to get a pass.
 - `pour --keep-outline` replaces the net's own zones and stays inside their outlines, so that ground drawn on the low-voltage side
   doesn't spread between the mains parts.
+- `route --mark FILE.kicad_pcb` and `pour --mark FILE.kicad_pcb` write a copy of the board for KiCad with each problem marked, as
+  `check --mark` does: what is too close, KiCad's new errors and the pads that aren't joined.
 
 ### Changed
+- The list beside the marks of `--mark` says why the run failed, and `route --picture` also shows pads that a pour or a track doesn't
+  join once KiCad has filled the board.
 - `check` and `route` work out distances round slots and edges faster, most of all on boards with many of them; the results are the
   same.
 - `pour` names `--no-creepage-rules` when it stops because a board has no creepage rule, as `route` does.

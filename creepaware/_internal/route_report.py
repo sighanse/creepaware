@@ -4,14 +4,26 @@ from __future__ import annotations
 import argparse
 import collections
 import textwrap
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
-from creepaware._internal import board_copper, explain, picture
+from creepaware._internal import board_copper, explain, marked_copy, picture, problem_places
 from creepaware._internal.board_files import FILLED, load_board
 from creepaware._internal.board_model import Board, Pad, Route, islands
 from creepaware._internal.final_checks import Distances
 from creepaware._internal.one_run import Routed, track_length
+
+
+@dataclass
+class Grade:
+    """What the checks of the written board found."""
+
+    failed: list[str] = field(default_factory=list)   # what is wrong, in json_report's fixed words
+    new: list[Any] = field(default_factory=list)      # KiCad's violations the input board doesn't have
+    far: Distances | None = None                      # the safety distances; None: not measured
+    data: dict[str, object] = field(default_factory=lambda: {"drc": None, "distances": None})   # for the report
+    apart: dict[str, list[dict[str, object]]] = field(default_factory=dict)   # net -> pads its copper doesn't join
 
 
 def drawn_before(model: Board, nets: list[str]) -> dict[str, Any]:
@@ -80,16 +92,18 @@ def open_places(why: Iterable[explain.Reason], pads: Iterable[Pad]) -> list[pict
     return out
 
 
-def draw(args: argparse.Namespace, made: Routed, pads: list[Pad], new: Iterable[tuple[str, Any]],
-         far: Distances | None) -> None:
-    """Draw the routed board (pours filled, where that was done) with every problem of the run."""
-    copy = args.out.with_name(args.out.stem + FILLED)
-    board = load_board(copy if far and not far.skipped and not far.failed else args.out)
-    shown = [picture.of_gap(g, "Too close, pours filled") for g in (far.new if far else [])]
-    shown += [picture.Problem("Too close, exact check", str(p), p.x, p.y, p.layer, p.need, p.nets)
-              for p in made.problems]
-    shown += [picture.Problem("KiCad DRC, new", kind, *places[0]) for kind, places in new if places]
-    shown += open_places(made.why, pads)
-    shown += [picture.of_gap(g, "Too close before routing") for g in (far.before if far else [])]
-    full = [z for z in board_copper.zones_of(board) if z[0].filled(z[1])]
-    picture.write(args.picture, picture.draw(board, f"{args.pcb.name}, routed", shown, full))
+def show(args: argparse.Namespace, made: Routed, pads: list[Pad], graded: Grade, failed: Sequence[str]) -> None:
+    """Draw and mark every problem of the run, as asked, on the routed board (pours filled, where that was done)."""
+    if not (args.picture or args.mark):
+        return
+    far = graded.far
+    filled = far and not far.skipped and not far.failed
+    file = args.out.with_name(args.out.stem + FILLED) if filled else args.out
+    own = [picture.Problem("Too close, exact check", str(p), p.x, p.y, p.layer, p.need, p.nets) for p in made.problems]
+    shown = problem_places.found(far, graded.new, graded.apart, [*own, *open_places(made.why, pads)])
+    if args.picture:
+        board = load_board(file)
+        full = [z for z in board_copper.zones_of(board) if z[0].filled(z[1])]
+        picture.write(args.picture, picture.draw(board, f"{args.pcb.name}, routed", shown, full))
+    if args.mark:
+        marked_copy.write(file, args.pcb, args.mark, shown, "route", failed)

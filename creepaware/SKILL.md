@@ -75,6 +75,7 @@ python FOLDER check RESULTS/poured.kicad_pcb --drc --strict --json RESULTS/check
   a small compiled helper there in any case.
 - `route` may end with 1 because an older ground zone, filled anew, is too close. `pour` and the last `check` then decide.
 - `--overwrite` replaces the files of an earlier run. Use it for your own results only.
+- Something is wrong: add `--mark RESULTS/marked.kicad_pcb` to `route` or `pour`, and the user can see each problem in KiCad.
 - A net stays open: the output says why. Try `--auto` (finer grids) or `--tries` (other orders). If a fixed part is in the way, only
   moving a part helps: tell the user.
 - **`pour` goes wherever the rules let it, also between mains parts,** and doesn't stay inside a ground zone the user has drawn.

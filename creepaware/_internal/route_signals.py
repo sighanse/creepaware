@@ -14,6 +14,7 @@ Usage (KiCad's Python):
   python creepaware route --negotiate --planes --reserve out/plan.kicad_pcb   # GND skeleton too, pours kept clear
   python creepaware route --json out/routed.json   # the result for other programs too (json_report.py)
   python creepaware route --picture out/routed.svg # the board and each problem, drawn (picture.py)
+  python creepaware route --mark out/marked.kicad_pcb   # the same places marked in a copy, for KiCad (marked_copy.py)
 The board, the output and the nets left to power pours (--poured) come from creepaware.toml when the options don't
 name them (board_settings.py).
 Each run ends with how far a GND pour would reach (plane_report): route GND as a thin skeleton (--planes) and
@@ -26,7 +27,6 @@ import argparse
 import collections
 import time
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
 from typing import Any
 
 from creepaware._internal import explain, fitness, gap_check, json_report, notices
@@ -35,7 +35,7 @@ from creepaware._internal.board_files import load_board, save, write_routes
 from creepaware._internal.board_model import Board, Route
 from creepaware._internal.board_reader import read_board, reserved
 from creepaware._internal.errors import as_exit
-from creepaware._internal.final_checks import Distances, Drc, distances, drc, open_nets, unconnected
+from creepaware._internal.final_checks import Drc, distances, drc, open_nets, unconnected
 from creepaware._internal.kicad import board as kb
 from creepaware._internal.net_choice import (
     PLANE_TRACK,
@@ -56,22 +56,12 @@ from creepaware._internal.net_choice import (
 from creepaware._internal.one_run import Routed, track_length, unfinished
 from creepaware._internal.own_pours import pours, zone_nets
 from creepaware._internal.route_options import options
-from creepaware._internal.route_report import draw, drawn_before, net_report, tell_why
+from creepaware._internal.route_report import Grade, drawn_before, net_report, show, tell_why
 from creepaware._internal.route_runs import reorder, route_board
 from creepaware._internal.router_rules import BoardRules
 
 PLACES = 3          # places per net a pour doesn't reach that are printed
 PROBLEM_LIST = 10   # breaks of the exact check that are printed; --json has all
-
-
-@dataclass
-class Grade:
-    """What the checks of the written board found."""
-
-    failed: list[str] = field(default_factory=list)   # what is wrong, in json_report's fixed words
-    new: list[Any] = field(default_factory=list)      # KiCad's violations the input board doesn't have
-    far: Distances | None = None                      # the safety distances; None: not measured
-    data: dict[str, object] = field(default_factory=lambda: {"drc": None, "distances": None})   # for the report
 
 
 def load_rules(args: argparse.Namespace) -> kr.RuleBook:
@@ -162,7 +152,8 @@ def grade(args: argparse.Namespace, book: kr.RuleBook, board: Any, nets: Iterabl
     still = collections.Counter({n: len(items) for n, items in unconnected(after, set(nets)).items()})
     print(f"unconnected items on routed nets: {sum(still.values())}"
           + (" (" + ", ".join(f"{n} {k}" for n, k in still.most_common()) + ")" if still else ""))
-    apart = sorted(open_nets(after, args.out, set(full), loose))
+    places_apart = open_nets(after, args.out, set(full), loose)
+    apart = sorted(places_apart)
     if apart:
         print(f"NOT JOINED for KiCad, though complete here: {', '.join(apart)}")
     far = distances(args.pcb, args.out, book, args.degree, left, loose)
@@ -181,7 +172,7 @@ def grade(args: argparse.Namespace, book: kr.RuleBook, board: Any, nets: Iterabl
                                   ("safety_distances", not far.ok)) if wrong]
     return Grade(failed, kicad.fresh, far, {
         "drc": {**kicad.data(), "unconnected": dict(still), "not_joined": apart},
-        "distances": far.data()})
+        "distances": far.data()}, {**places_apart, **far.apart})
 
 
 @as_exit(1)
@@ -238,8 +229,7 @@ def main(argv: list[str] | None = None) -> int:
                                        ("exact_check", made.problems)) if wrong]
     failed += [word for word in graded.failed if word not in failed]
     failed += notices.verdict(args.strict)
-    if args.picture:   # first, as the report stands for a finished run
-        draw(args, made, model.pads, graded.new, graded.far)
+    show(args, made, model.pads, graded, failed)   # first, as the report stands for a finished run
     json_report.write(args.json, "route_signals", args.pcb, failed, {
         "out": args.out.name, "left_to_pour": [*left, *own], "drawn_before": drawn,
         "cell_mm": made.cell, "order": made.order,

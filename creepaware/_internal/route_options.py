@@ -5,8 +5,8 @@ import argparse
 import math
 from pathlib import Path
 
-from creepaware._internal import board_settings, fitness, json_report, notices, picture, tries
-from creepaware._internal.board_files import check_out, default_out, need_file
+from creepaware._internal import board_settings, fitness, json_report, marked_copy, notices, picture, tries
+from creepaware._internal.board_files import check_out, default_out, need_file, written
 from creepaware._internal.net_choice import PLANE_TRACK, WIDE
 from creepaware._internal.route_runs import AUTO_CELLS, AUTO_ROUNDS, MAX_CELL, MIN_CELL
 from creepaware._internal.router_settings import DEFAULTS
@@ -80,8 +80,8 @@ def options(argv: list[str] | None) -> argparse.Namespace:
                     help="routed copy, anywhere (default: "
                     f"{_shown(own.out or 'out/<board>-signals.kicad_pcb')}); "
                     "a filled copy, KiCad's reports and copies of the rules go beside it")
-    ap.add_argument("--overwrite", action="store_true", help="let --out replace files from an earlier run outside "
-                    "out/ too (never the input boards)")
+    ap.add_argument("--overwrite", action="store_true", help="let --out and --mark replace files from an earlier run "
+                    "outside out/ too (never the input boards)")
     ap.add_argument("--poured", nargs="*", default=list(own.poured), metavar="NET",
                     help="nets that power pours carry, not routed unless --nets names them "
                     f"(default: {_shown(*own.poured)})")
@@ -132,6 +132,7 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     notices.add_option(ap)
     board_settings.add_degree(ap, own.degree)
     picture.add_option(ap)
+    marked_copy.add_option(ap)
     fitness.add_option(ap)
     ap.add_argument("--no-creepage-rules", action="store_true", help="route a board without any creepage rule too, "
                     "such as one with low voltages only; its distances are then not measured")
@@ -153,7 +154,9 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     json_report.begin(args.json, "route_signals", args.pcb)
     json_report.clear(args.picture)
     args.out = args.out or default_out(args.pcb)
-    check_out(args.out, [p for p in (args.pcb, args.reserve) if p], args.overwrite)
+    inputs = [p for p in (args.pcb, args.reserve) if p]
+    check_out(args.out, inputs, args.overwrite)
+    marked_copy.begin(args, inputs, written(args.out))
     need_file(args.pcb, "board")
     if args.reserve:
         need_file(args.reserve, "--reserve board")
