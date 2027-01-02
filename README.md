@@ -94,6 +94,10 @@ verdict on both: nothing wrong found
 - `COMMAND --help` lists all options. The manual has [recipes for common tasks](MANUAL.md#common-tasks), such as a check with every
   Gerber export.
 
+**With an AI assistant:** the folder `creepaware` holds [instructions for it](creepaware/SKILL.md), in the open
+[Agent Skills](https://agentskills.io) format. Copy that folder to where your assistant keeps its skills, or tell it to read the
+file. It can still make mistakes, so look at the rules and the result yourself.
+
 ## What a pass doesn't say
 - **It doesn't say that your rules are right.** Run `rules` first, look for each dangerous net in its class, and compare the
   distances with your safety standard.

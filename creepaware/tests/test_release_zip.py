@@ -32,6 +32,7 @@ def test_the_zip_runs_and_has_no_tests(unpacked: Path) -> None:
     """The commands start from it as the README says."""
     assert not (unpacked / "creepaware" / "tests").exists()
     assert not (unpacked / "CLAUDE.md").exists()
+    assert (unpacked / "creepaware" / "SKILL.md").is_file()
     run = subprocess.run([sys.executable, "creepaware", "--version"], cwd=unpacked, capture_output=True,
                          encoding="utf-8", check=True)
     assert run.stdout.strip() == f"creepaware {__version__}" == unpacked.name.replace("-", " ")
