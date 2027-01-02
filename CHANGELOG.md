@@ -7,6 +7,9 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+### Added
+- `creepaware/SKILL.md` tells an AI assistant how to use the tools, and what it must not do to get a pass.
+
 ### Fixed
 - The manual says where the safety distances are in the JSON report of `route` and `pour`, under `distances`, and names every field of a
   gap.
