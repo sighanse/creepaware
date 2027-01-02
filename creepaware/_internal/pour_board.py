@@ -4,6 +4,7 @@
   python creepaware pour BOARD --net /GND --pitch 8                # another net, its vias further apart (mm)
   python creepaware pour BOARD --replace                           # instead of the net's zones on the board
   python creepaware pour BOARD --keep-outline                      # the same, but no further than those zones went
+  python creepaware pour BOARD --mark out/marked.kicad_pcb         # each problem marked in a copy (marked_copy.py)
   python creepaware pour BOARD --json out/pour.json --strict       # for automatic checks (json_report.py)
 
 KiCad fills a zone to the clearance, not to the creepage. So this draws the zones themselves no nearer to other copper
@@ -24,7 +25,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from creepaware._internal import board_settings, fitness, gap_check, json_report, notices, progress
+from creepaware._internal import (
+    board_settings,
+    fitness,
+    gap_check,
+    json_report,
+    marked_copy,
+    notices,
+    problem_places,
+    progress,
+)
 from creepaware._internal import kicad_rules as kr
 from creepaware._internal.areas import Area
 from creepaware._internal.board_files import check_out, copy_rules, default_out, fresh, load_board, need_file, save
@@ -72,8 +82,8 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--net", help="the net of the pour (default: the board's ground plane, by the name(s) "
                     f"{' '.join(own.plane_nets).replace('%', '%%') or 'none'})")
     ap.add_argument("--out", type=Path, help="copy with the pour, filled (default: out/<board>-poured.kicad_pcb)")
-    ap.add_argument("--overwrite", action="store_true", help="let --out replace files from an earlier run outside "
-                    "out/ too (never the input board)")
+    ap.add_argument("--overwrite", action="store_true", help="let --out and --mark replace files from an earlier run "
+                    "outside out/ too (never the input board)")
     ap.add_argument("--replace", action="store_true", help="take the net's own zones off first (not those of parts); "
                     "without it they stay as they are, and may be too close themselves")
     ap.add_argument("--keep-outline", action="store_true", help="take them off as --replace does, and keep the new "
@@ -87,6 +97,7 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--no-creepage-rules", action="store_true", help="take a board without any creepage rule too; "
                     "its distances are then not measured")
     ap.add_argument("--json", type=json_report.json_file, metavar="FILE", help="write the result here as well")
+    marked_copy.add_option(ap)
     notices.add_option(ap)
     board_settings.add_degree(ap, own.degree)
     args = ap.parse_args(argv)
@@ -97,8 +108,9 @@ def options(argv: list[str] | None) -> argparse.Namespace:
         ap.error(f"--cell {args.cell:g} is too coarse for a neck of {args.width:g} mm: at most "
                  f"{math.floor(args.width / math.sqrt(2) * 1000) / 1000:g}")
     args.out = args.out or default_out(args.pcb, "poured")
-    check_out(args.out, [args.pcb], args.overwrite,
-              [args.out.with_suffix(ext) for ext in (".kicad_pcb", ".kicad_pro", ".kicad_dru")])
+    files = [args.out.with_suffix(ext) for ext in (".kicad_pcb", ".kicad_pro", ".kicad_dru")]
+    check_out(args.out, [args.pcb], args.overwrite, files)
+    marked_copy.begin(args, [args.pcb], files)
     need_file(args.pcb, "board")
     return args
 
@@ -265,6 +277,9 @@ def main(argv: list[str] | None = None) -> int:
     if limits and judged.apart:
         print("a pad outside the outlines gets no copper of the pour: draw a track to it, or the zone larger")
     failed = verdict(judged, net, bool(own) and not args.replace, args.strict)
+    if args.mark:   # first, as the report stands for a finished run
+        places = problem_places.found(judged.far, judged.kicad.fresh, {net: judged.apart})
+        marked_copy.write(args.out, args.pcb, args.mark, places, "pour", failed)
     json_report.write(args.json, "pour_board", args.pcb, failed, {
         "out": args.out.name, "net": net, "zones": zones, "stitching_vias": len(planned.vias),
         "zones_taken_off": own if args.replace else 0, "spokes_turned": judged.turned,

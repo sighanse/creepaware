@@ -78,7 +78,9 @@ def options(argv: list[str] | None) -> argparse.Namespace:
     distance_table.add_option(ap)
     board_settings.add_degree(ap, own.degree)
     picture.add_option(ap)
-    marked_copy.add_options(ap)
+    marked_copy.add_option(ap)
+    ap.add_argument("--overwrite", action="store_true", help="let --mark replace a board from an earlier run outside "
+                    "out/")
     fitness.add_option(ap)
     args = ap.parse_args(argv)
     json_report.begin(args.json, "gap_check", args.pcb)
@@ -91,7 +93,9 @@ def options(argv: list[str] | None) -> argparse.Namespace:
         ap.error("--picture, --mark, --distances and --drc are about the whole board: leave the two nets out")
     if not args.pcb.is_file():
         raise BoardError(f"no such board: {args.pcb}")
-    marked_copy.begin(ap, args)
+    if args.overwrite and not args.mark:
+        ap.error("--overwrite needs --mark FILE.kicad_pcb")
+    marked_copy.begin(args, [args.pcb])
     return args
 
 
@@ -188,7 +192,7 @@ def whole_board(args: argparse.Namespace, got: Input) -> int:
         picture.write(args.picture, picture.draw(got.board, f"{args.pcb.name}: safety distances",
                                                  to_show(gaps, kicad), got.zones))
     if args.mark:
-        marked_copy.write(got.file, args.pcb, args.mark, to_show(gaps, kicad))
+        marked_copy.write(got.file, args.pcb, args.mark, to_show(gaps, kicad), "check", failed)
     rows: list[nearest.Row] = []
     if args.distances:
         progress.say("looking for the nearest places that are far enough", stage=True)
