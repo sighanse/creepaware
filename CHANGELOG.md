@@ -7,6 +7,8 @@ What a new version may change is in [MANUAL.md](MANUAL.md#what-a-version-may-cha
 that is too close.
 
 ## [Unreleased]
+
+## [0.5.0] - 2027-01-02
 ### Added
 - `creepaware/SKILL.md` tells an AI assistant how to use the tools, and what it must not do to get a pass.
 - `pour --keep-outline` replaces the net's own zones and stays inside their outlines, so that ground drawn on the low-voltage side
@@ -15,7 +17,8 @@ that is too close.
   `check --mark` does: what is too close, KiCad's new errors and the pads that aren't joined.
 
 ### Changed
-- The help of each command groups its options by what they are for, and `--help` alone says how to start. No option has changed.
+- The help of each command groups its options by what they are for, and `--help` alone says how to start. No existing option
+  has changed.
 - The manual has a table for choosing where ground goes, lists the fields of the JSON report by command, and shows a marked board. It no
   longer suggests `pour --replace` first, which lets ground go between mains parts.
 - In the list of `--mark` and the picture of `--picture` a place no longer says twice that it is too close.
