@@ -15,6 +15,8 @@ that is too close.
   `check --mark` does: what is too close, KiCad's new errors and the pads that aren't joined.
 
 ### Changed
+- `route --tries` takes the tidiest of the orders that leave as many pads open: shorter tracks, fewer vias and bends. Until now it
+  took the first of them.
 - The list beside the marks of `--mark` says why the run failed, and `route --picture` also shows pads that a pour or a track doesn't
   join once KiCad has filled the board.
 - `check` and `route` work out distances round slots and edges faster, most of all on boards with many of them; the results are the

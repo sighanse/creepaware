@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from creepaware._internal import progress, tries
 from creepaware._internal.board_model import Board
 from creepaware._internal.net_choice import Wanted
-from creepaware._internal.one_run import Attempt, Routed, attempt, finish
+from creepaware._internal.one_run import Attempt, Routed, attempt, cost, finish
 from creepaware._internal.router_rules import BoardRules
 from creepaware._internal.router_settings import Settings
 from creepaware._internal.sigroute import Router
@@ -106,13 +106,17 @@ def route_board(model: Board, rules: BoardRules, want: Wanted, args: argparse.Na
             best = done(*job.run(Way(args.cell, args.order)))
         except ValueError as e:
             raise SystemExit(f"{args.cell:g} mm grid: {e}") from None
-    return other_orders(best, job, args.tries, args.jobs, rounds) if args.tries else best
+    if not args.tries:
+        return best
+    job = replace(job, cost=lambda made: cost(made[1].router.routes.values(), made[1].thin))
+    return other_orders(best, job, args.tries, args.jobs, rounds)
 
 
 def other_orders(best: Routed, job: tries.Job[Way, tuple[Way, Attempt], Routed], count: int, jobs: int,
                  rounds: int) -> Routed:
     """Return the best of a run and of count more in other orders; stop at one that leaves only the hopeless pads.
 
+    Of those that leave as many open, the one with the shortest tracks and fewest vias and bends is the best.
     rounds: of negotiation, to tell how the best is made again.
     """
     if best.left <= best.hopeless:
@@ -128,9 +132,10 @@ def other_orders(best: Routed, job: tries.Job[Way, tuple[Way, Attempt], Routed],
               flush=True)
     ways = [Way(best.cell, k) for k in range(count + 1) if k != best.order][:count]
     found = tries.first_good(ways, replace(job, undone=lambda made: max(job.undone(made) - floor, 0)), jobs, tell)
-    if found is None or found.left >= best.left:
+    if found is None or (found.left, found.cost) >= (best.left, best.cost):
         print(f"  no better order: kept order {best.order}")
         return best
-    print(f"  kept order {found.order}; the same again: --cell {found.cell:g} --order {found.order}"
+    same = " (as many pads open, but tidier)" if found.left == best.left else ""
+    print(f"  kept order {found.order}{same}; the same again: --cell {found.cell:g} --order {found.order}"
           + (f" --negotiate {rounds}" if rounds else ""))
     return found

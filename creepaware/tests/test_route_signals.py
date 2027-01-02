@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -33,7 +34,7 @@ from creepaware._internal.net_choice import (
     tell_unknown,
     tell_unpoured,
 )
-from creepaware._internal.one_run import Attempt, Routed, open_pads, unfinished
+from creepaware._internal.one_run import Attempt, Routed, cost, open_pads, unfinished
 from creepaware._internal.route_report import drawn_before
 from creepaware._internal.route_runs import Way, other_orders, reorder
 from creepaware._internal.route_signals import main
@@ -765,6 +766,30 @@ def routed(order: int, still: int, fixed: int = 0) -> Routed:
     """Return a result with still pads open, fixed of them shut in by parts."""
     why = [explain.Reason("A", tuple(f"U1.{k}" for k in range(fixed)), "too_narrow")] if fixed else []
     return Routed(0.2, {}, {"A": still} if still else {}, [], {}, [], [], why, 0, {}, 1, order)
+
+
+@pytest.mark.parametrize(("mm", "kept"), [({0: 50, 1: 40, 2: 30, 3: 35}, 2), ({0: 30, 1: 30, 2: 40, 3: 31}, 0)])
+def test_of_orders_that_leave_as_many_open_the_tidiest_is_kept(mm: dict[int, int], kept: int,
+                                                               capsys: pytest.CaptureFixture[str]) -> None:
+    """The first run stays when no other is better; else it is said why another one is kept."""
+    def made(order: int) -> Routed:
+        track = Capsule(0.0, 0.0, float(mm[order]), 0.0, 0.1)
+        return replace(routed(order, 5), routes={"B": Route("B", tracks=[(0, track)])})
+    job: tries.Job[Way, Any, Routed] = tries.Job(
+        lambda way: made(way.order), lambda got: got.left, lambda got: got, lambda _way: 0.0, lambda got: got.cost)
+    assert other_orders(made(0), job, 3, 1, 0).order == kept
+    assert ("as many pads open, but tidier" in capsys.readouterr().out) == bool(kept)
+
+
+def test_the_cost_of_routes() -> None:
+    """Vias, bends and thin track cost extra, so the plainer of two ways of one length is the cheaper."""
+    straight = Route("B", tracks=[(0, Capsule(0.0, 0.0, 10.0, 0.0, 0.1))])
+    bent = Route("B", tracks=[(0, Capsule(0.0, 0.0, 5.0, 0.0, 0.1)), (0, Capsule(5.0, 0.0, 5.0, 5.0, 0.1))])
+    changed = replace(straight, vias=[Circle(5.0, 0.0, 0.3)])
+    plain = cost([straight], {})
+    assert plain < cost([bent], {}) < cost([changed], {})
+    assert plain < cost([straight], {"B": 3.0})
+    assert cost([straight, bent], {}) == pytest.approx(plain + cost([bent], {}))
 
 
 @pytest.mark.parametrize(("first", "others", "asked", "kept"), [
